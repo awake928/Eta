@@ -1,6 +1,9 @@
 package io.github.mangi.eta.ui.components.chat
 
 import android.content.Context
+import android.os.FileObserver
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -19,7 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +35,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Text
@@ -67,12 +69,24 @@ internal fun BackgroundTaskStrip(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var tasks by remember { mutableStateOf(emptyList<BackgroundTaskUi>()) }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            tasks = readBackgroundTasks(context)
-            // 有任务时跟得紧一点，没任务时降频：读的只是一个小文件，但没必要一直踩。
-            delay(if (tasks.isEmpty()) 5_000 else 2_000)
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    DisposableEffect(context) {
+        tasks = readBackgroundTasks(context)
+        // 监听家目录下 background-tasks.json：Runtime 每次 publishState 写文件时 inotify 立即回调，
+        // 不再按固定间隔轮询；监听父目录，文件尚未创建或被删后重建也能覆盖到。
+        val observer = object : FileObserver(
+            context.filesDir,
+            FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.CREATE or FileObserver.DELETE,
+        ) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path == STATE_FILE) {
+                    mainHandler.post { tasks = readBackgroundTasks(context) }
+                }
+            }
         }
+        observer.startWatching()
+        onDispose { observer.stopWatching() }
     }
 
     AnimatedVisibility(
