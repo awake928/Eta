@@ -2354,6 +2354,23 @@ internal class AgentAppState(
         }
     }
 
+    /** 正在等待用户点选的工具确认；同一时刻只保留一个，后到的覆盖先到的。 */
+    var pendingToolConfirmation by mutableStateOf<PendingToolConfirmation?>(null)
+        private set
+
+    /**
+     * 把用户选择交回 Runtime。
+     * 这里不清空 [pendingToolConfirmation]：卡片收起由 ToolConfirmationResolved 事件驱动，
+     * 否则在点击与超时之间会来回闪。
+     */
+    fun resolveToolConfirmation(decision: String) {
+        val pending = pendingToolConfirmation ?: return
+        scope.launch(Dispatchers.IO) {
+            AgentRuntimeClient(appContext, AndroidAgentLogger)
+                .confirmTool(pending.runId, pending.toolCallId, decision)
+        }
+    }
+
     private fun enqueueRunEvent(runId: String, event: AgentEvent) {
         runStore.enqueue(runId, event)
     }
@@ -2375,6 +2392,21 @@ internal class AgentAppState(
             return
         }
         when (event) {
+            is AgentEvent.ToolConfirmationRequested -> {
+                pendingToolConfirmation = PendingToolConfirmation(
+                    runId = runId,
+                    toolCallId = event.toolCallId,
+                    toolName = event.name,
+                    summary = event.summary,
+                )
+            }
+
+            is AgentEvent.ToolConfirmationResolved -> {
+                if (pendingToolConfirmation?.toolCallId == event.toolCallId) {
+                    pendingToolConfirmation = null
+                }
+            }
+
             is AgentEvent.GuiControlChanged -> {
                 runStore.updateGuiStatus(runId, event.status)
                 refreshConversationSummaries()
