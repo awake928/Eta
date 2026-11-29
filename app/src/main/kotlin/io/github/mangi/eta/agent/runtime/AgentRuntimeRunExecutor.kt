@@ -6,6 +6,7 @@ import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
+import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -36,6 +37,7 @@ import io.github.mangi.eta.agent.tool.AgentLocalTools
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.PendingSkillConflictCapabilityParser
+import io.github.mangi.eta.agent.tool.ToolConfirmationDecision
 import io.github.mangi.eta.agent.tool.ToolExecutionDecision
 import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
 import io.github.mangi.eta.config.Prefs
@@ -74,6 +76,11 @@ internal class AgentRuntimeRunExecutor(
         AgentRuntimeWire.RunResult,
         List<AgentEvent>,
     ) -> Unit,
+    /** 需要确认时的等待入口 (runId, toolCallId)：阻塞到用户点选或超时；省略表示全部放行。 */
+    private val awaitToolConfirmation: (String, String) -> ToolConfirmationDecision =
+        { _, _ -> ToolConfirmationDecision.APPROVED },
+    /** 需要用户确认的工具名集合；默认空集，保持原有「开关允许即执行」的行为。 */
+    private val confirmationTools: () -> Set<String> = { emptySet() },
 ) {
     data class Outcome(
         val result: AgentRuntimeWire.RunResult,
@@ -84,6 +91,9 @@ internal class AgentRuntimeRunExecutor(
     )
 
     private val appContext = context.applicationContext
+
+    /** 确认卡片上的参数摘要，与聊天里的工具行用同一套文案，且不含敏感参数原文。 */
+    private val toolArgumentFormatter = AgentTraceFormatter()
 
     fun execute(
         session: AgentRuntimeSession,
@@ -377,6 +387,43 @@ internal class AgentRuntimeRunExecutor(
                     null
                 }
             val runToolExecutor = AgentModelClient.ToolExecutor { call ->
+                // 写操作类工具先停一下：等用户点选，再决定执不执行。
+                if (AgentToolRequirements.requiresConfirmation(call.name, confirmationTools())) {
+                    session.emit(
+                        AgentEvent.ToolConfirmationRequested(
+                            round = call.round,
+                            toolCallId = call.id,
+                            name = call.name,
+                            summary = toolArgumentFormatter.summarizeArguments(call),
+                            timeoutMs = TOOL_CONFIRMATION_TIMEOUT_MS,
+                        ),
+                    )
+                    val decision = awaitToolConfirmation(request.runId, call.id)
+                    session.emit(
+                        AgentEvent.ToolConfirmationResolved(
+                            round = call.round,
+                            toolCallId = call.id,
+                            decision = decision.wireValue,
+                        ),
+                    )
+                    if (decision != ToolConfirmationDecision.APPROVED) {
+                        val denied = decision == ToolConfirmationDecision.DENIED
+                        return@ToolExecutor AgentModelClient.ToolResult(
+                            JSONObject()
+                                .put("ok", false)
+                                .put("code", if (denied) "USER_DENIED" else "USER_SUSPENDED")
+                                .put(
+                                    "message",
+                                    if (denied) {
+                                        "用户拒绝执行本次操作，工具未执行。不要重试，改为说明情况或提出替代方案。"
+                                    } else {
+                                        "用户暂未确认本次操作，工具未执行、本步已挂起并把手机交还用户。不要重试，直接说明停在哪一步。"
+                                    },
+                                )
+                                .toString(),
+                        )
+                    }
+                }
                 if (call.name in ImageGenToolCatalog.names) {
                     if (!Prefs.isToolEnabled(call.name)) {
                         AgentModelClient.ToolResult(
@@ -630,6 +677,9 @@ internal class AgentRuntimeRunExecutor(
     }
 
     companion object {
+        /** 无人值守时的确认等待上限；到点按挂起处理，不判成拒绝。 */
+        internal const val TOOL_CONFIRMATION_TIMEOUT_MS = 60_000L
+
         internal fun supportsHistoryTool(operation: String): Boolean =
             operation == AgentRuntimeWire.OP_CHAT || operation == AgentRuntimeWire.OP_COMPACT
 
