@@ -395,6 +395,56 @@ internal class AgentRuntimeRunExecutor(
                 if (call.name == AgentChoiceToolCatalog.ASK_CHOICE) {
                     return@ToolExecutor askChoice(call, session, request.runId)
                 }
+                if (call.name in TerminalCommandTools) {
+                    val command = runCatching {
+                        JSONObject(call.argumentsJson).optString("command")
+                    }.getOrDefault("")
+                    val danger = command
+                        .takeIf { it.isNotBlank() }
+                        ?.let(::dangerousCommandCategory)
+                    if (danger != null) {
+                        session.emit(
+                            AgentEvent.ToolConfirmationRequested(
+                                round = call.round,
+                                toolCallId = call.id,
+                                name = danger,
+                                summary = command.take(160),
+                                timeoutMs = TOOL_CONFIRMATION_TIMEOUT_MS,
+                            ),
+                        )
+                        val decision = awaitToolConfirmation(request.runId, call.id)
+                        session.emit(
+                            AgentEvent.ToolConfirmationResolved(
+                                round = call.round,
+                                toolCallId = call.id,
+                                decision = decision.name.lowercase(),
+                            ),
+                        )
+                        if (decision != ToolConfirmationDecision.APPROVED) {
+                            return@ToolExecutor AgentModelClient.ToolResult(
+                                JSONObject()
+                                    .put("ok", false)
+                                    .put(
+                                        "code",
+                                        if (decision == ToolConfirmationDecision.DENIED) {
+                                            "USER_DENIED"
+                                        } else {
+                                            "USER_SUSPENDED"
+                                        },
+                                    )
+                                    .put(
+                                        "message",
+                                        if (decision == ToolConfirmationDecision.DENIED) {
+                                            "用户拒绝执行这条命令，命令未执行。不要重试，改为说明情况或提出替代方案。"
+                                        } else {
+                                            "用户暂未确认，本步已挂起并把手机交还用户。不要重试，直接说明停在哪一步。"
+                                        },
+                                    )
+                                    .toString(),
+                            )
+                        }
+                    }
+                }
                 // 写操作类工具先停一下：等用户点选，再决定执不执行。
                 if (AgentToolRequirements.requiresConfirmation(call.name, confirmationTools())) {
                     session.emit(
@@ -684,6 +734,10 @@ internal class AgentRuntimeRunExecutor(
         return synchronized(archivedEvents) { archivedEvents.toList() }
     }
 
+    /** 命中返回动作类别（给用户看的中文），未命中返回 null。 */
+    private fun dangerousCommandCategory(command: String): String? =
+        DangerousCommands.firstOrNull { it.first.containsMatchIn(command) }?.second
+
     /** ask_choice：把选项交给界面，等用户点选或自己写一句。 */
     private fun askChoice(
         call: AgentModelClient.ToolCall,
@@ -744,6 +798,28 @@ internal class AgentRuntimeRunExecutor(
 
         /** 选项卡片回传 selected 为该值时，表示用户自己写了话。 */
         internal const val CHOICE_CUSTOM = "custom"
+
+        /** 走终端的三个工具，命令内容需要扫描。 */
+        internal val TerminalCommandTools = setOf("terminal", "terminal_job", "terminal_daemon")
+
+        /**
+         * 删除、清理、卸载三类动作，加几条自断动作的命令特征。
+         *
+         * 只求拦住手滑，不求拦住故意绕：`svc w d`、脚本拼接、Python 调用都能绕过，
+         * 这层的作用是让「我没多想就发出去」这一刻停一下。
+         */
+        private val DangerousCommands = listOf(
+            Regex("""\bpm\s+uninstall\b""") to "卸载应用",
+            Regex("""\bcmd\s+package\s+uninstall\b""") to "卸载应用",
+            Regex("""\bpm\s+clear\b""") to "清除应用数据",
+            Regex("""\brm\s+-[a-zA-Z]*[rR]""") to "删除文件",
+            Regex("""\bfind\b[^|;]*-delete\b""") to "删除文件",
+            Regex("""\bxargs\s+rm\b""") to "删除文件",
+            Regex("""\bdd\s+if=""") to "写入磁盘",
+            Regex("""\bmkfs\.""") to "格式化分区",
+            Regex("""\b(?:kill|am\s+force-stop)\b[^|;]*mangi""") to "结束 Eta 进程",
+            Regex("""\breboot\b""") to "重启设备",
+        )
 
         internal fun supportsHistoryTool(operation: String): Boolean =
             operation == AgentRuntimeWire.OP_CHAT || operation == AgentRuntimeWire.OP_COMPACT

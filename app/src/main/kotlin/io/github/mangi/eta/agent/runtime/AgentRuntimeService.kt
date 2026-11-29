@@ -517,10 +517,13 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         CompletableDeferred<ToolConfirmationDecision>,
         >()
 
-    /** 需要用户确认才执行的工具：先在 Runtime 侧硬编码这三个写操作，后续可接到设置页。 */
+    /**
+     * 需要用户确认才执行的工具。
+     *
+     * 只保留「杀进程」这一类自断动作；开关蓝牙、改设置这类可逆动作不再拦截，
+     * 其余危险动作（删除、卸载、重启）走命令内容扫描。
+     */
     private fun confirmationToolNames(): Set<String> = setOf(
-        "set_device_state",
-        "set_setting",
         "app_state_control",
     )
 

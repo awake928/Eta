@@ -938,30 +938,50 @@ fun AgentAppRoot(
             },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                retainedChoice?.options?.forEach { option ->
-                    GlassDialogButton(
-                        onClick = {
+                val choiceOptions = retainedChoice?.options.orEmpty()
+                val compact = choiceOptions.size == 2 && choiceOptions.all { it.detail.isBlank() }
+                if (compact) {
+                    // 只有两个选项时不摊列表：一左一右，左拒绝、右允许。
+                    DialogActions(
+                        confirmText = choiceOptions[1].label,
+                        cancelText = choiceOptions[0].label,
+                        onCancel = {
                             retainedChoice?.let { pending ->
-                                agentState.resolveChoice(pending, option.label, "")
+                                agentState.resolveChoice(pending, choiceOptions[0].label, "")
                             }
                         },
-                        role = GlassDialogButtonRole.Normal,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = option.label,
-                                style = MiuixTheme.textStyles.button,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (option.detail.isNotBlank()) {
+                        onConfirm = {
+                            retainedChoice?.let { pending ->
+                                agentState.resolveChoice(pending, choiceOptions[1].label, "")
+                            }
+                        },
+                    )
+                } else {
+                    choiceOptions.forEach { option ->
+                        GlassDialogButton(
+                            onClick = {
+                                retainedChoice?.let { pending ->
+                                    agentState.resolveChoice(pending, option.label, "")
+                                }
+                            },
+                            role = GlassDialogButtonRole.Normal,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = option.detail,
+                                    text = option.label,
                                     style = MiuixTheme.textStyles.button,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (option.detail.isNotBlank()) {
+                                    Text(
+                                        text = option.detail,
+                                        style = MiuixTheme.textStyles.button,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
