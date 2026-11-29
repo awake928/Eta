@@ -32,6 +32,10 @@ internal class AgentRunMessageProjector(
         replayEpochMs: Long? = null,
     ): List<AgentChatMessageUi> = when (event) {
         is AgentEvent.GuiControlChanged -> messages
+        // 工具确认只驱动确认卡片，不产生聊天消息。
+        is AgentEvent.ToolConfirmationRequested,
+        is AgentEvent.ToolConfirmationResolved,
+        -> messages
         is AgentEvent.AssistantBlockStart ->
             startAssistantBlock(runId, event, messages, replayEpochMs = replayEpochMs)
         is AgentEvent.AssistantBlockDelta -> when (event.kind) {
