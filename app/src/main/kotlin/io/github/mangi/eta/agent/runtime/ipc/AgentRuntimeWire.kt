@@ -803,8 +803,9 @@ internal object AgentRuntimeWire {
                 putInt("round", event.round)
                 putString("tool_call_id", event.toolCallId)
                 putString("question", event.question)
-                putString("options_json", event.optionsJson)
-                putBoolean("allow_custom_text", event.allowCustomText)
+                putString("confirm_label", event.confirmLabel)
+                putString("cancel_label", event.cancelLabel)
+                putBoolean("destructive", event.destructive)
                 putLong("timeout_ms", event.timeoutMs)
             }
 
@@ -1028,8 +1029,9 @@ internal object AgentRuntimeWire {
             round = bundle.getInt("round"),
             toolCallId = bundle.getString("tool_call_id").orEmpty(),
             question = bundle.getString("question").orEmpty(),
-            optionsJson = bundle.getString("options_json").orEmpty(),
-            allowCustomText = bundle.getBoolean("allow_custom_text", true),
+            confirmLabel = bundle.getString("confirm_label").orEmpty(),
+            cancelLabel = bundle.getString("cancel_label").orEmpty(),
+            destructive = bundle.getBoolean("destructive", false),
             timeoutMs = bundle.getLong("timeout_ms"),
         )
 

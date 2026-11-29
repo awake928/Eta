@@ -46,13 +46,14 @@ internal sealed interface AgentEvent {
         val round: Int,
         val toolCallId: String,
         val question: String,
-        val optionsJson: String,
-        val allowCustomText: Boolean,
+        val confirmLabel: String,
+        val cancelLabel: String,
+        val destructive: Boolean,
         val timeoutMs: Long,
     ) : AgentEvent {
         override fun toLogLine(): String =
             "choice_requested round=$round, call=${toolCallId.toSafeLogToken()}, " +
-                "timeout_ms=$timeoutMs"
+                "destructive=$destructive, timeout_ms=$timeoutMs"
     }
 
     /** 选项卡片已收起；selected 为选项 label 或 "custom"，text 为用户自己写的那句话。 */

@@ -2419,24 +2419,14 @@ internal class AgentAppState(
             }
 
             is AgentEvent.ChoiceRequested -> {
-                val options = runCatching {
-                    val array = org.json.JSONArray(event.optionsJson)
-                    (0 until array.length()).mapNotNull { index ->
-                        val item = array.optJSONObject(index) ?: return@mapNotNull null
-                        val label = item.optString("label").takeIf { it.isNotBlank() }
-                            ?: return@mapNotNull null
-                        ChoiceOption(label = label, detail = item.optString("detail"))
-                    }
-                }.getOrDefault(emptyList())
-                if (options.size >= 2) {
-                    pendingChoice = PendingChoice(
-                        runId = runId,
-                        toolCallId = event.toolCallId,
-                        question = event.question,
-                        options = options,
-                        allowCustomText = event.allowCustomText,
-                    )
-                }
+                pendingChoice = PendingChoice(
+                    runId = runId,
+                    toolCallId = event.toolCallId,
+                    question = event.question,
+                    confirmLabel = event.confirmLabel,
+                    cancelLabel = event.cancelLabel,
+                    destructive = event.destructive,
+                )
             }
 
             is AgentEvent.ChoiceResolved -> {

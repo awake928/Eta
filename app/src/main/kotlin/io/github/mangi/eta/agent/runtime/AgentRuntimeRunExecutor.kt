@@ -770,13 +770,15 @@ internal class AgentRuntimeRunExecutor(
     ): AgentModelClient.ToolResult {
         val args = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
         val question = args.optString("question").take(200)
-        val options = args.optJSONArray("options") ?: JSONArray()
-        if (question.isBlank() || options.length() < 2) {
+        val confirmLabel = args.optString("confirm_label").take(12).ifBlank { "允许" }
+        val cancelLabel = args.optString("cancel_label").take(12).ifBlank { "取消" }
+        val destructive = args.optBoolean("destructive", false)
+        if (question.isBlank()) {
             return AgentModelClient.ToolResult(
                 JSONObject()
                     .put("ok", false)
                     .put("code", "INVALID_ARGUMENTS")
-                    .put("message", "ask_choice 需要 question 与至少两个选项（每个选项至少给 label）")
+                    .put("message", "ask_choice 需要 question 与 confirm_label")
                     .toString(),
             )
         }
@@ -785,8 +787,9 @@ internal class AgentRuntimeRunExecutor(
                 round = call.round,
                 toolCallId = call.id,
                 question = question,
-                optionsJson = options.toString(),
-                allowCustomText = args.optBoolean("allow_custom_text", true),
+                confirmLabel = confirmLabel,
+                cancelLabel = cancelLabel,
+                destructive = destructive,
                 timeoutMs = CHOICE_TIMEOUT_MS,
             ),
         )
@@ -800,8 +803,13 @@ internal class AgentRuntimeRunExecutor(
             ),
         )
         val payload = when {
-            answer.selected.isNotBlank() && answer.selected != CHOICE_CUSTOM ->
-                JSONObject().put("ok", true).put("selected", answer.selected)
+            answer.selected == CHOICE_CONFIRM ->
+                JSONObject().put("ok", true).put("selected", CHOICE_CONFIRM)
+            answer.selected == CHOICE_CANCEL ->
+                JSONObject()
+                    .put("ok", true)
+                    .put("selected", CHOICE_CANCEL)
+                    .put("message", "用户取消，不要重试")
             answer.text.isNotBlank() ->
                 JSONObject().put("ok", true).put("kind", "message").put("text", answer.text)
             else ->
@@ -820,8 +828,9 @@ internal class AgentRuntimeRunExecutor(
         /** 选项卡片等待上限：比确认长，因为用户要读方案再决定。 */
         internal const val CHOICE_TIMEOUT_MS = 120_000L
 
-        /** 选项卡片回传 selected 为该值时，表示用户自己写了话。 */
-        internal const val CHOICE_CUSTOM = "custom"
+        /** 选项卡片回传 selected 为这两个值时，表示点了动作／取消。 */
+        internal const val CHOICE_CONFIRM = "confirm"
+        internal const val CHOICE_CANCEL = "cancel"
 
         /** 走终端的三个工具，命令内容需要扫描。 */
         internal val TerminalCommandTools = setOf("terminal", "terminal_job", "terminal_daemon")

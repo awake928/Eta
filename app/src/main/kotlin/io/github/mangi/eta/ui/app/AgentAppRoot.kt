@@ -939,61 +939,31 @@ fun AgentAppRoot(
                 if (agentState.pendingChoice == null) retainedChoice = null
             },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val choiceOptions = retainedChoice?.options.orEmpty()
-                val compact = choiceOptions.size == 2 && choiceOptions.all { it.detail.isBlank() }
-                if (compact) {
-                    // 只有两个选项时不摊列表：一左一右，左拒绝、右允许。
-                    DialogActions(
-                        confirmText = choiceOptions[1].label,
-                        cancelText = choiceOptions[0].label,
-                        onCancel = {
-                            retainedChoice?.let { pending ->
-                                agentState.resolveChoice(pending, choiceOptions[0].label, "")
-                            }
-                        },
-                        onConfirm = {
-                            retainedChoice?.let { pending ->
-                                agentState.resolveChoice(pending, choiceOptions[1].label, "")
-                            }
-                        },
-                    )
-                } else {
-                    choiceOptions.forEach { option ->
-                        GlassDialogButton(
-                            onClick = {
-                                retainedChoice?.let { pending ->
-                                    agentState.resolveChoice(pending, option.label, "")
-                                }
-                            },
-                            role = GlassDialogButtonRole.Normal,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = option.label,
-                                    style = MiuixTheme.textStyles.button,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (option.detail.isNotBlank()) {
-                                    Text(
-                                        text = option.detail,
-                                        style = MiuixTheme.textStyles.button,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+            Column {
+                DialogActions(
+                    confirmText = retainedChoice?.confirmLabel.orEmpty(),
+                    cancelText = retainedChoice?.cancelLabel.orEmpty(),
+                    destructive = retainedChoice?.destructive == true,
+                    actionsFirst = retainedChoice?.destructive == true,
+                    onCancel = {
+                        retainedChoice?.let { pending ->
+                            agentState.resolveChoice(pending, "cancel", "")
                         }
-                    }
-                }
-                if (retainedChoice?.allowCustomText == true) {
+                    },
+                    onConfirm = {
+                        retainedChoice?.let { pending ->
+                            agentState.resolveChoice(pending, "confirm", "")
+                        }
+                    },
+                )
+                run {
                     GlassTextField(
                         state = choiceInputState,
                         lineLimits = TextFieldLineLimits.SingleLine,
                         label = stringResource(R.string.ui_misc_choice_custom_hint),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp),
                     )
                     GlassDialogButton(
                         onClick = {
