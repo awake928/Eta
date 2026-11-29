@@ -402,7 +402,9 @@ internal class AgentRuntimeRunExecutor(
                     val danger = command
                         .takeIf { it.isNotBlank() }
                         ?.let(::dangerousCommandCategory)
-                    if (danger != null) {
+                    // 只删自己工作区里的临时产物时不打扰。
+                    val exempt = danger == "删除文件" && isScopedCleanup(command)
+                    if (danger != null && !exempt) {
                         session.emit(
                             AgentEvent.ToolConfirmationRequested(
                                 round = call.round,
@@ -738,6 +740,28 @@ internal class AgentRuntimeRunExecutor(
     private fun dangerousCommandCategory(command: String): String? =
         DangerousCommands.firstOrNull { it.first.containsMatchIn(command) }?.second
 
+    /**
+     * 目标全在自己的工作区里就算日常清理，不打扰用户。
+     * 带 `..` 的一律不放行，避免从工作区跳到别处。
+     */
+    private fun isScopedCleanup(command: String): Boolean {
+        val match = CleanupCommand.find(command.trim()) ?: return false
+        val targets = match.groupValues[1]
+            .split(Regex("""\s+"""))
+            .filter { it.isNotBlank() && !it.startsWith("-") }
+        if (targets.isEmpty()) return false
+        return targets.all { raw ->
+            if (raw.contains("..")) {
+                false
+            } else {
+                val path = raw.trimEnd('/').ifEmpty { "/" }
+                SafeCleanupPrefixes.any { prefix ->
+                    path == prefix || path.startsWith("$prefix/")
+                }
+            }
+        }
+    }
+
     /** ask_choice：把选项交给界面，等用户点选或自己写一句。 */
     private fun askChoice(
         call: AgentModelClient.ToolCall,
@@ -820,6 +844,18 @@ internal class AgentRuntimeRunExecutor(
             Regex("""\b(?:kill|am\s+force-stop)\b[^|;]*mangi""") to "结束 Eta 进程",
             Regex("""\breboot\b""") to "重启设备",
         )
+
+        /**
+         * 我自己的临时工作区：清理构建产物、clone 目录、临时文件属于日常动作，
+         * 每次都问会把确认机制变成噪音。
+         */
+        private val SafeCleanupPrefixes = listOf(
+            "/data/local/tmp/eta",
+            "/workspace",
+            "/data/user/0/io.github.mangi.eta/cache",
+        )
+
+        private val CleanupCommand = Regex("""^rm\s+-[a-zA-Z]*[rR][a-zA-Z]*\s+(.+)$""")
 
         internal fun supportsHistoryTool(operation: String): Boolean =
             operation == AgentRuntimeWire.OP_CHAT || operation == AgentRuntimeWire.OP_COMPACT
