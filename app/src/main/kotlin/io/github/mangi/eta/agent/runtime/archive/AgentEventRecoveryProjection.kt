@@ -14,6 +14,9 @@ internal fun AgentEvent.recoveryProjection(): AgentEvent? = when (this) {
     is AgentEvent.SearchSuggestions,
     is AgentEvent.GuiControlChanged,
     is AgentEvent.SubagentProgress,
+    // 确认请求/结算是进程内的交互态：落盘后重启会回放出一张没人等的卡片。重连回放仍走 replayProjection。
+    is AgentEvent.ToolConfirmationRequested,
+    is AgentEvent.ToolConfirmationResolved,
     -> null
     else -> replayProjection()
 }
