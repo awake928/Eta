@@ -2,26 +2,22 @@ package io.github.mangi.eta.ui.components.chat
 
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,8 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,6 +35,8 @@ import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 
@@ -54,10 +52,14 @@ private const val STATE_FILE = "background-tasks.json"
 /** 超过这个时间没更新，说明 Runtime 已经没了，别把陈旧的快照当活的。 */
 private const val STALE_MS = 90_000L
 
+/** 与排队条同一个容器圆角，两条并排时不显突兀。 */
+private val StripCornerRadius = 16.dp
+
 /**
  * 后台任务状态条：贴在输入框正上方，只在有任务时出现。
  *
- * 数据来自 Runtime 每秒写出的快照文件；job 跑在 agent 进程，界面拿不到那个进程的内存。
+ * 容器与排版刻意对齐 `AgentChatQueueStrip`：同一套 squircle 表面、主题色和圆角，
+ * 两条件同时出现时看起来是同一族元素，而不是外挂进来的一块。
  */
 @Composable
 internal fun BackgroundTaskStrip(modifier: Modifier = Modifier) {
@@ -74,8 +76,11 @@ internal fun BackgroundTaskStrip(modifier: Modifier = Modifier) {
 
     AnimatedVisibility(
         visible = tasks.isNotEmpty(),
-        enter = fadeIn(tween(180)) + expandVertically(tween(180)),
-        exit = fadeOut(tween(140)) + shrinkVertically(tween(140)),
+        enter = fadeIn(tween(160)) + expandVertically(
+            animationSpec = tween(180),
+            expandFrom = Alignment.Bottom,
+        ),
+        exit = fadeOut(tween(100)) + shrinkVertically(tween(150)),
     ) {
         val jobCount = tasks.count { !it.isService }
         val serviceCount = tasks.count { it.isService }
@@ -88,54 +93,62 @@ internal fun BackgroundTaskStrip(modifier: Modifier = Modifier) {
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(SurfaceFill)
-                .border(1.dp, SurfaceBorder, RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .squircleSurface(
+                    color = MiuixTheme.colorScheme.surfaceContainer,
+                    cornerRadius = StripCornerRadius,
+                )
+                .squircleBorder(
+                    width = 0.5.dp,
+                    color = MiuixTheme.colorScheme.outline.copy(alpha = 0.55f),
+                    cornerRadius = StripCornerRadius,
+                )
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Spinner()
+            PulsingDot()
             Text(
                 text = summary,
-                style = MiuixTheme.textStyles.body2,
-                color = SubText,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.primary,
                 fontSize = 12.sp,
                 maxLines = 1,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.padding(start = 6.dp),
             )
             tasks.firstOrNull()?.label?.let { label ->
                 Text(
                     text = label,
-                    style = MiuixTheme.textStyles.body2,
-                    color = FaintText,
-                    fontSize = 11.5.sp,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 12.sp,
                     maxLines = 1,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 8.dp),
                 )
             }
         }
     }
 }
 
+/** 和排队条那个 6dp 小圆点同一个尺度，用呼吸代替转圈，避免两条动画互相抢。 */
 @Composable
-private fun Spinner() {
-    val transition = rememberInfiniteTransition(label = "bg-task-spinner")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
+private fun PulsingDot() {
+    val transition = rememberInfiniteTransition(label = "bg-task-dot")
+    val alpha by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1_100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
+            animation = tween(1_000),
+            repeatMode = RepeatMode.Reverse,
         ),
-        label = "bg-task-spinner-angle",
+        label = "bg-task-dot-alpha",
     )
     Box(
         modifier = Modifier
-            .size(11.dp)
-            .rotate(angle)
-            .background(Accent, CircleShape)
-            .padding(3.dp)
-            .background(SurfaceFill, CircleShape),
+            .size(6.dp)
+            .clip(CircleShape)
+            .alpha(alpha)
+            .background(MiuixTheme.colorScheme.primary),
     )
 }
 
@@ -159,9 +172,3 @@ private fun readBackgroundTasks(context: Context): List<BackgroundTaskUi> {
         }
     }.getOrDefault(emptyList())
 }
-
-private val SurfaceFill = androidx.compose.ui.graphics.Color(0xFF1C1C20)
-private val SurfaceBorder = androidx.compose.ui.graphics.Color(0xFF2A2A31)
-private val Accent = androidx.compose.ui.graphics.Color(0xFF4285F4)
-private val SubText = androidx.compose.ui.graphics.Color(0xFF9A9AA3)
-private val FaintText = androidx.compose.ui.graphics.Color(0xFF61616A)
