@@ -30,6 +30,7 @@ internal object TerminalRuntime {
             releaseLease = { AgentExecutionService.release("terminal-background-commands") },
             onCompleted = { BackgroundCommandNotification.show(app, it) },
             completionNotificationsEnabled = { app.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled() },
+            stateFile = java.io.File(app.filesDir, "background-tasks.json"),
         ).also { backgroundJobs = it }
     }
 

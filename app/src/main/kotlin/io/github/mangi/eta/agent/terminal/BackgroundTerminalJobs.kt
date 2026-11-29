@@ -17,6 +17,8 @@ internal class BackgroundTerminalJobs(
     private val releaseLease: () -> Unit = {},
     private val onCompleted: (DetachedTask) -> Unit = {},
     private val completionNotificationsEnabled: () -> Boolean = { true },
+    /** 任务快照落盘位置：UI 进程读它渲染后台状态条，job 本身活在 Runtime 进程里。 */
+    private val stateFile: java.io.File? = null,
 ) : AutoCloseable {
     private val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "eta-background-commands").apply { isDaemon = true }
@@ -125,6 +127,38 @@ internal class BackgroundTerminalJobs(
             }
         } catch (failure: Exception) {
             logger.warn("Background command refresh failed: type=${failure.javaClass.simpleName}")
+        }
+        publishState()
+    }
+
+    /**
+     * 把当前任务快照写给 UI 进程读。
+     *
+     * UI 跑在主进程，拿不到这里的 supervisor，只能通过这个文件知道有什么在跑。
+     * 每秒覆盖一次，进程被系统杀掉时文件会停在最后一次快照，UI 读到 running 但进程已消失
+     * 由 interface 侧按 updated_at 判断是否过期。
+     */
+    private fun publishState() {
+        val file = stateFile ?: return
+        runCatching {
+            val entries = supervisor.list()
+            val tasks = JSONArray()
+            entries.forEach { entry ->
+                val task = entry.task
+                tasks.put(
+                    JSONObject()
+                        .put("id", task.id)
+                        .put("label", task.description)
+                        .put("kind", if (task.commandTask) "job" else "service")
+                        .put("running", task.completedAt == null)
+                        .put("started_at", task.startedAt),
+                )
+            }
+            val json = JSONObject()
+                .put("updated_at", System.currentTimeMillis())
+                .put("tasks", tasks)
+            file.parentFile?.mkdirs()
+            file.writeText(json.toString())
         }
     }
 
