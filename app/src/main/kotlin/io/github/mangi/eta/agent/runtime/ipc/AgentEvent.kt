@@ -17,6 +17,30 @@ internal sealed interface AgentEvent {
         override fun toLogLine(): String = "gui_control_changed status=${status.wireValue}"
     }
 
+    /** 工具被拦下等待用户确认；UI 收到后展开确认卡片，并把选择用 MSG_TOOL_CONFIRMATION 回传。 */
+    data class ToolConfirmationRequested(
+        val round: Int,
+        val toolCallId: String,
+        val name: String,
+        val summary: String,
+        val timeoutMs: Long,
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "tool_confirmation_requested round=$round, name=${name.toSafeLogToken()}, " +
+                "call=${toolCallId.toSafeLogToken()}, timeout_ms=$timeoutMs"
+    }
+
+    /** 确认已落地，UI 收起卡片；decision 取 approved／denied／suspended。 */
+    data class ToolConfirmationResolved(
+        val round: Int,
+        val toolCallId: String,
+        val decision: String,
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "tool_confirmation_resolved round=$round, call=${toolCallId.toSafeLogToken()}, " +
+                "decision=${decision.toSafeLogToken()}"
+    }
+
     data class ContextCompaction(
         val operationId: String,
         val phase: String,
