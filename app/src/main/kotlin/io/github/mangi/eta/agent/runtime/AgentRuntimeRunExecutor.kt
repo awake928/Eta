@@ -6,6 +6,7 @@ import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.catalog.AgentChoiceToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentChooseToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
@@ -36,6 +37,7 @@ import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.tool.AgentLocalTools
 import io.github.mangi.eta.agent.tool.ChoiceAnswer
+import io.github.mangi.eta.agent.tool.ChoiceOption
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.PendingSkillConflictCapabilityParser
@@ -394,6 +396,9 @@ internal class AgentRuntimeRunExecutor(
             val runToolExecutor = AgentModelClient.ToolExecutor { call ->
                 if (call.name == AgentChoiceToolCatalog.ASK_CHOICE) {
                     return@ToolExecutor askChoice(call, session, request.runId)
+                }
+                if (call.name == AgentChooseToolCatalog.CHOOSE) {
+                    return@ToolExecutor choose(call, session, request.runId)
                 }
                 if (call.name in TerminalCommandTools) {
                     val command = runCatching {
@@ -812,6 +817,81 @@ internal class AgentRuntimeRunExecutor(
                     .put("message", "用户取消，不要重试")
             answer.text.isNotBlank() ->
                 JSONObject().put("ok", true).put("kind", "message").put("text", answer.text)
+            else ->
+                JSONObject()
+                    .put("ok", false)
+                    .put("code", "CHOICE_TIMEOUT")
+                    .put("message", "用户没有回答，本步结束，不要重试")
+        }
+        return AgentModelClient.ToolResult(payload.toString())
+    }
+
+    /** choose：把一组互斥方案交给界面竖排渲染，等用户点选或自己写一句。 */
+    private fun choose(
+        call: AgentModelClient.ToolCall,
+        session: AgentRuntimeSession,
+        runId: String,
+    ): AgentModelClient.ToolResult {
+        val args = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
+        val question = args.optString("question").take(200)
+        val options = buildList {
+            args.optJSONArray("options")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val label = o.optString("label").take(40)
+                    if (label.isBlank()) continue
+                    add(
+                        ChoiceOption(
+                            label = label,
+                            detail = o.optString("detail").take(120).ifBlank { null },
+                            badge = o.optString("badge").take(20).ifBlank { null },
+                        ),
+                    )
+                }
+            }
+        }.take(6)
+        if (question.isBlank() || options.size < 2) {
+            return AgentModelClient.ToolResult(
+                JSONObject()
+                    .put("ok", false)
+                    .put("code", "INVALID_ARGUMENTS")
+                    .put("message", "choose 需要 question 与至少 2 个 options")
+                    .toString(),
+            )
+        }
+        session.emit(
+            AgentEvent.ChoiceRequested(
+                round = call.round,
+                toolCallId = call.id,
+                question = question,
+                confirmLabel = "",
+                cancelLabel = "",
+                destructive = false,
+                timeoutMs = CHOICE_TIMEOUT_MS,
+                options = options,
+            ),
+        )
+        val answer = awaitChoice(runId, call.id)
+        session.emit(
+            AgentEvent.ChoiceResolved(
+                round = call.round,
+                toolCallId = call.id,
+                selected = answer.selected,
+                text = answer.text,
+            ),
+        )
+        val payload = when {
+            answer.selected.isNotBlank() &&
+                answer.selected != CHOICE_CONFIRM &&
+                answer.selected != CHOICE_CANCEL ->
+                JSONObject().put("ok", true).put("selected", answer.selected)
+            answer.text.isNotBlank() ->
+                JSONObject().put("ok", true).put("kind", "message").put("text", answer.text)
+            answer.selected == CHOICE_CANCEL ->
+                JSONObject()
+                    .put("ok", true)
+                    .put("selected", CHOICE_CANCEL)
+                    .put("message", "用户取消，不要重试")
             else ->
                 JSONObject()
                     .put("ok", false)

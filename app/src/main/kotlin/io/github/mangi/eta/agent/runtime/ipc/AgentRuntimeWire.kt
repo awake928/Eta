@@ -24,6 +24,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.Serializable
 import java.io.File
 import kotlinx.serialization.json.Json
+import io.github.mangi.eta.agent.tool.ChoiceOption
 import io.github.mangi.eta.agent.runtime.AgentRuntimeService
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
@@ -807,6 +808,9 @@ internal object AgentRuntimeWire {
                 putString("cancel_label", event.cancelLabel)
                 putBoolean("destructive", event.destructive)
                 putLong("timeout_ms", event.timeoutMs)
+                putStringArrayList("choice_option_labels", ArrayList(event.options.map { it.label }))
+                putStringArrayList("choice_option_details", ArrayList(event.options.map { it.detail.orEmpty() }))
+                putStringArrayList("choice_option_badges", ArrayList(event.options.map { it.badge.orEmpty() }))
             }
 
             is AgentEvent.ChoiceResolved -> {
@@ -1025,15 +1029,28 @@ internal object AgentRuntimeWire {
             decision = bundle.getString("decision").orEmpty(),
         )
 
-        "choice_requested" -> AgentEvent.ChoiceRequested(
-            round = bundle.getInt("round"),
-            toolCallId = bundle.getString("tool_call_id").orEmpty(),
-            question = bundle.getString("question").orEmpty(),
-            confirmLabel = bundle.getString("confirm_label").orEmpty(),
-            cancelLabel = bundle.getString("cancel_label").orEmpty(),
-            destructive = bundle.getBoolean("destructive", false),
-            timeoutMs = bundle.getLong("timeout_ms"),
-        )
+        "choice_requested" -> {
+            val labels = bundle.getStringArrayList("choice_option_labels").orEmpty()
+            val details = bundle.getStringArrayList("choice_option_details").orEmpty()
+            val badges = bundle.getStringArrayList("choice_option_badges").orEmpty()
+            val options = labels.mapIndexed { index, label ->
+                ChoiceOption(
+                    label = label,
+                    detail = details.getOrNull(index).takeIf { !it.isNullOrBlank() },
+                    badge = badges.getOrNull(index).takeIf { !it.isNullOrBlank() },
+                )
+            }
+            AgentEvent.ChoiceRequested(
+                round = bundle.getInt("round"),
+                toolCallId = bundle.getString("tool_call_id").orEmpty(),
+                question = bundle.getString("question").orEmpty(),
+                confirmLabel = bundle.getString("confirm_label").orEmpty(),
+                cancelLabel = bundle.getString("cancel_label").orEmpty(),
+                destructive = bundle.getBoolean("destructive", false),
+                timeoutMs = bundle.getLong("timeout_ms"),
+                options = options,
+            )
+        }
 
         "choice_resolved" -> AgentEvent.ChoiceResolved(
             round = bundle.getInt("round"),

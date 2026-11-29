@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import io.github.mangi.eta.ui.components.OptionCard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -929,6 +930,7 @@ fun AgentAppRoot(
     var retainedChoice by remember { mutableStateOf<PendingChoice?>(null) }
     agentState.pendingChoice?.let { retainedChoice = it }
     if (retainedChoice != null) {
+        val choiceOptions = retainedChoice?.options.orEmpty()
         GlassDialog(
             show = agentState.pendingChoice != null,
             backdrop = sceneBackdrop,
@@ -939,22 +941,37 @@ fun AgentAppRoot(
             },
         ) {
             Column {
-                DialogActions(
-                    confirmText = retainedChoice?.confirmLabel.orEmpty(),
-                    cancelText = retainedChoice?.cancelLabel.orEmpty(),
-                    destructive = retainedChoice?.destructive == true,
-                    actionsFirst = retainedChoice?.destructive == true,
-                    onCancel = {
-                        retainedChoice?.let { pending ->
-                            agentState.resolveChoice(pending, "cancel", "")
-                        }
-                    },
-                    onConfirm = {
-                        retainedChoice?.let { pending ->
-                            agentState.resolveChoice(pending, "confirm", "")
-                        }
-                    },
-                )
+                if (choiceOptions.isNotEmpty()) {
+                    choiceOptions.forEachIndexed { index, option ->
+                        OptionCard(
+                            index = index,
+                            option = option,
+                            onClick = {
+                                retainedChoice?.let { pending ->
+                                    agentState.resolveChoice(pending, option.label, "")
+                                }
+                            },
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                    }
+                } else {
+                    DialogActions(
+                        confirmText = retainedChoice?.confirmLabel.orEmpty(),
+                        cancelText = retainedChoice?.cancelLabel.orEmpty(),
+                        destructive = retainedChoice?.destructive == true,
+                        actionsFirst = retainedChoice?.destructive == true,
+                        onCancel = {
+                            retainedChoice?.let { pending ->
+                                agentState.resolveChoice(pending, "cancel", "")
+                            }
+                        },
+                        onConfirm = {
+                            retainedChoice?.let { pending ->
+                                agentState.resolveChoice(pending, "confirm", "")
+                            }
+                        },
+                    )
+                }
             }
         }
     }

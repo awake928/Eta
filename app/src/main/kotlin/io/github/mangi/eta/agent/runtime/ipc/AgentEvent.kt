@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.runtime.ipc
 import io.github.mangi.eta.core.toSafeLogToken
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
+import io.github.mangi.eta.agent.tool.ChoiceOption
 
 internal sealed interface AgentEvent {
     fun toLogLine(): String
@@ -50,10 +51,11 @@ internal sealed interface AgentEvent {
         val cancelLabel: String,
         val destructive: Boolean,
         val timeoutMs: Long,
+        val options: List<ChoiceOption> = emptyList(),
     ) : AgentEvent {
         override fun toLogLine(): String =
             "choice_requested round=$round, call=${toolCallId.toSafeLogToken()}, " +
-                "destructive=$destructive, timeout_ms=$timeoutMs"
+                "destructive=$destructive, timeout_ms=$timeoutMs, options=${options.size}"
     }
 
     /** 选项卡片已收起；selected 为选项 label 或 "custom"，text 为用户自己写的那句话。 */

@@ -2426,6 +2426,7 @@ internal class AgentAppState(
                     confirmLabel = event.confirmLabel,
                     cancelLabel = event.cancelLabel,
                     destructive = event.destructive,
+                    options = event.options,
                 )
             }
 
