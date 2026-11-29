@@ -920,6 +920,8 @@ fun AgentAppRoot(
             onCancel = { agentState.resolveToolConfirmation("denied") },
             onConfirm = { agentState.resolveToolConfirmation("approved") },
             cancelText = stringResource(R.string.ui_misc_tool_confirm_deny),
+            destructive = true,
+            actionsFirst = true,
         )
     }
 

@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -25,6 +26,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * @param cancelEnabled 取消按钮是否可用。
  * @param confirmEnabled 确认按钮是否可用。
  * @param destructive 确认是否为破坏性操作（使用 error 配色）。
+ * @param actionsFirst 为 true 时动作放左、取消放右，用于破坏性操作防误触。
  */
 @Composable
 fun DialogActions(
@@ -36,36 +38,49 @@ fun DialogActions(
     cancelEnabled: Boolean = true,
     confirmEnabled: Boolean = true,
     destructive: Boolean = false,
+    actionsFirst: Boolean = false,
 ) {
+    val resolvedCancelText = cancelText ?: stringResource(R.string.action_cancel)
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        GlassDialogButton(
-            onClick = onCancel,
-            enabled = cancelEnabled,
-            role = GlassDialogButtonRole.Normal,
-            modifier = Modifier.weight(1f),
-        ) {
-            Text(
-                text = cancelText ?: stringResource(R.string.action_cancel),
-                style = MiuixTheme.textStyles.button,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        val cancelAction: @Composable RowScope.() -> Unit = {
+            GlassDialogButton(
+                onClick = onCancel,
+                enabled = cancelEnabled,
+                role = GlassDialogButtonRole.Normal,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = resolvedCancelText,
+                    style = MiuixTheme.textStyles.button,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        GlassDialogButton(
-            onClick = onConfirm,
-            enabled = confirmEnabled,
-            role = if (destructive) GlassDialogButtonRole.Destructive else GlassDialogButtonRole.Primary,
-            modifier = Modifier.weight(1f),
-        ) {
-            Text(
-                text = confirmText,
-                style = MiuixTheme.textStyles.button,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        val confirmAction: @Composable RowScope.() -> Unit = {
+            GlassDialogButton(
+                onClick = onConfirm,
+                enabled = confirmEnabled,
+                role = if (destructive) GlassDialogButtonRole.Destructive else GlassDialogButtonRole.Primary,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = confirmText,
+                    style = MiuixTheme.textStyles.button,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (actionsFirst) {
+            confirmAction()
+            cancelAction()
+        } else {
+            cancelAction()
+            confirmAction()
         }
     }
 }
