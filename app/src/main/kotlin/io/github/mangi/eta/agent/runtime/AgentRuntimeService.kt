@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.runtime
 
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import android.annotation.SuppressLint
@@ -38,6 +39,7 @@ import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.eta.agent.overlay.applyEvent
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunner
+import io.github.mangi.eta.agent.tool.ToolConfirmationDecision
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -45,6 +47,7 @@ import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.archive.AgentRunArchiveStore
 import io.github.mangi.eta.agent.runtime.archive.AgentRuntimeResultStore
@@ -235,6 +239,10 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
                 AgentRuntimeWire.MSG_STEER -> {
                     steerRun(msg.data, msg.replyTo)
+                }
+
+                AgentRuntimeWire.MSG_TOOL_CONFIRMATION -> {
+                    resolveToolConfirmation(msg.data)
                 }
 
                 AgentRuntimeWire.MSG_ACK_RESULT -> {
@@ -499,6 +507,63 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         }
     }
 
+    /** 等待中的工具确认，key 为 runId:toolCallId；同一 key 只保留最后一次登记。 */
+    private val pendingToolConfirmations = ConcurrentHashMap<
+        String,
+        CompletableDeferred<ToolConfirmationDecision>,
+        >()
+
+    /** 需要用户确认才执行的工具：先在 Runtime 侧硬编码这三个写操作，后续可接到设置页。 */
+    private fun confirmationToolNames(): Set<String> = setOf(
+        "set_device_state",
+        "set_setting",
+        "app_state_control",
+    )
+
+    /**
+     * 在 Runtime 执行线程上阻塞等待用户点选。
+     * 超时返回挂起而不是拒绝：没人处理不等于不同意。
+     */
+    private fun awaitToolConfirmation(runId: String, toolCallId: String): ToolConfirmationDecision {
+        val key = confirmationKey(runId, toolCallId)
+        val deferred = CompletableDeferred<ToolConfirmationDecision>()
+        pendingToolConfirmations.put(key, deferred)?.complete(ToolConfirmationDecision.SUSPENDED)
+        return try {
+            runBlocking {
+                withTimeoutOrNull(AgentRuntimeRunExecutor.TOOL_CONFIRMATION_TIMEOUT_MS) {
+                    deferred.await()
+                }
+            } ?: ToolConfirmationDecision.SUSPENDED
+        } finally {
+            pendingToolConfirmations.remove(key)
+        }
+    }
+
+    private fun resolveToolConfirmation(data: Bundle?) {
+        if (data == null) return
+        val runId = AgentRuntimeWire.runIdFromBundle(data)
+        val toolCallId = AgentRuntimeWire.toolCallIdFromBundle(data)
+        if (runId.isBlank() || toolCallId.isBlank()) return
+        val decision = when (AgentRuntimeWire.toolConfirmationDecisionFromBundle(data)) {
+            "approved" -> ToolConfirmationDecision.APPROVED
+            "denied" -> ToolConfirmationDecision.DENIED
+            else -> ToolConfirmationDecision.SUSPENDED
+        }
+        pendingToolConfirmations.remove(confirmationKey(runId, toolCallId))?.complete(decision)
+    }
+
+    /** 停止或终态时把该 run 剩余的等待一次性挂起，避免线程白等。 */
+    private fun releaseToolConfirmations(runId: String) {
+        val prefix = "$runId:"
+        pendingToolConfirmations.keys
+            .filter { it.startsWith(prefix) }
+            .forEach { key ->
+                pendingToolConfirmations.remove(key)?.complete(ToolConfirmationDecision.SUSPENDED)
+            }
+    }
+
+    private fun confirmationKey(runId: String, toolCallId: String): String = "$runId:$toolCallId"
+
     private fun executePreparedRun(run: RuntimeRunRegistry.Run) {
         if (!runs.contains(run)) return
         val screenOnBinding = run.session.controller.register { mainHandler.post(::updateKeepScreenOn) }
@@ -521,6 +586,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 handleAcceptedRunEvent(run, event)
             },
             persistArtifacts = ::persistRunArtifacts,
+            awaitToolConfirmation = ::awaitToolConfirmation,
+            confirmationTools = ::confirmationToolNames,
         ).execute(run.session, run.request)
         if (!outcome.shouldUpdateHost) return
         postTerminalOverlay(
@@ -857,6 +924,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
     private fun cancelRun(runId: String) {
         if (runId.isBlank()) return
+        // 用户按停止时把还在等确认的那一步直接挂起，别让 runtime 线程再空等满 60 秒。
+        releaseToolConfirmations(runId)
         val run = runs.get(runId) ?: return
         if (run.preparing) {
             run.session.controller.cancel()
