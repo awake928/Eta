@@ -110,6 +110,11 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
     }
     is AgentEvent.HostedToolFinished -> running(AgentOverlayStatus.Reasoning, event.round).copy(thought = "")
 
+    // 工具确认是 App 内的卡片交互，系统浮层状态不变。
+    is AgentEvent.ToolConfirmationRequested,
+    is AgentEvent.ToolConfirmationResolved,
+    -> this
+
     is AgentEvent.UserSupplementReceived -> copy(
         phase = AgentOverlayPhase.RUNNING,
         status = AgentOverlayStatus.SupplementReceived,
