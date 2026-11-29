@@ -127,6 +127,7 @@ import io.github.mangi.eta.ui.state.ArchivedConversationRequest
 import io.github.mangi.eta.ui.state.CharacterLibraryViewModel
 import io.github.mangi.eta.ui.state.CommunityCatalogViewModel
 import io.github.mangi.eta.ui.state.ConversationMarkdownExporter
+import io.github.mangi.eta.ui.state.PendingToolConfirmation
 import io.github.mangi.eta.ui.state.buildToolsState
 
 /**
@@ -894,6 +895,30 @@ fun AgentAppRoot(
     }
 
     val sceneBackdrop = currentGlassOverlayBackdrop()
+    // 工具确认：点外面空白不关（误触关掉会让卡片消失但 Runtime 仍在等），
+    // 收起只由 ToolConfirmationResolved 驱动，所以文案用 retained 保留到动画结束。
+    var retainedToolConfirmation by remember { mutableStateOf<PendingToolConfirmation?>(null) }
+    agentState.pendingToolConfirmation?.let { retainedToolConfirmation = it }
+    GlassDialog(
+        show = agentState.pendingToolConfirmation != null,
+        backdrop = sceneBackdrop,
+        title = stringResource(
+            R.string.ui_misc_tool_confirm_title,
+            retainedToolConfirmation?.toolName.orEmpty(),
+        ),
+        summary = retainedToolConfirmation?.summary,
+        onDismissRequest = {},
+        onDismissFinished = {
+            if (agentState.pendingToolConfirmation == null) retainedToolConfirmation = null
+        },
+    ) {
+        DialogActions(
+            confirmText = stringResource(R.string.ui_misc_tool_confirm_allow),
+            onCancel = { agentState.resolveToolConfirmation("denied") },
+            onConfirm = { agentState.resolveToolConfirmation("approved") },
+            cancelText = stringResource(R.string.ui_misc_tool_confirm_deny),
+        )
+    }
     var retainedNotice by remember { mutableStateOf<String?>(null) }
     characterStore.notice?.let { retainedNotice = it }
     GlassDialog(
