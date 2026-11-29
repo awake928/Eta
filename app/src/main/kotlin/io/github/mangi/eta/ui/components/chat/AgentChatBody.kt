@@ -1096,7 +1096,6 @@ private fun AgentChatBottomBar(
                 .windowInsetsPadding(bottomBarInsets)
                 .padding(top = 14.dp, start = 14.dp, end = 14.dp, bottom = 10.dp),
         ) {
-            BackgroundTaskStrip(modifier = Modifier.padding(bottom = 8.dp))
             AgentChatInputBar(
                 input = input,
                 isCompacting = isCompacting,

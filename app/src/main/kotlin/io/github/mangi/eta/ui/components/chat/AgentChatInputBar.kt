@@ -238,6 +238,8 @@ internal fun AgentChatInputBar(
             .fillMaxWidth(),
     ) {
         if (recognitionEnabled) SpeechInputFeedback(dictation, holdCancelling = holdCancelling)
+        // 后台任务条和排队条同一层，都贴输入框上方；两条同时出现时自然堆叠，不互相遮盖。
+        BackgroundTaskStrip(modifier = Modifier.padding(bottom = 8.dp))
         AnimatedVisibility(
             visible = queuedMessages.isNotEmpty(),
             enter = fadeIn(tween(160)) + expandVertically(
