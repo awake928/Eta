@@ -129,6 +129,7 @@ import io.github.mangi.eta.ui.state.ArchivedConversationRequest
 import io.github.mangi.eta.ui.state.CharacterLibraryViewModel
 import io.github.mangi.eta.ui.state.CommunityCatalogViewModel
 import io.github.mangi.eta.ui.state.ConversationMarkdownExporter
+import io.github.mangi.eta.ui.state.PendingChoice
 import io.github.mangi.eta.ui.state.PendingToolConfirmation
 import io.github.mangi.eta.ui.state.buildToolsState
 
