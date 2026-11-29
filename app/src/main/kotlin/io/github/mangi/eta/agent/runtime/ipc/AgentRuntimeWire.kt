@@ -104,6 +104,9 @@ internal object AgentRuntimeWire {
     /** service -> client：返回 steering 是否已被当前活跃 run 接纳及分配的补充序号。 */
     const val MSG_STEER_RESPONSE = 19
 
+    /** client -> service：回传工具确认结果（approved／denied／suspended）。 */
+    const val MSG_TOOL_CONFIRMATION = 20
+
     private const val MODULE_PACKAGE = "io.github.mangi.eta"
     private const val SERVICE_CLASS = "io.github.mangi.eta.agent.runtime.AgentRuntimeService"
 
@@ -691,6 +694,23 @@ internal object AgentRuntimeWire {
 
     fun attachRunSucceeded(bundle: Bundle): Boolean = bundle.getBoolean(KEY_OK)
 
+    /** 工具确认回传包；decision 只取 approved／denied／suspended，其余一律按挂起处理。 */
+    fun toolConfirmationBundle(
+        runId: String,
+        toolCallId: String,
+        decision: String,
+    ): Bundle = Bundle().apply {
+        putString(KEY_RUN_ID, runId)
+        putString("tool_call_id", toolCallId)
+        putString("decision", decision)
+    }
+
+    fun toolCallIdFromBundle(bundle: Bundle): String =
+        bundle.getString("tool_call_id").orEmpty()
+
+    fun toolConfirmationDecisionFromBundle(bundle: Bundle): String =
+        bundle.getString("decision").orEmpty()
+
     fun steerBundle(runId: String, text: String, textCacheDir: File? = null): Bundle = Bundle().apply {
         putString(KEY_RUN_ID, runId)
         AgentWireText.put(this, KEY_STEER_TEXT, text, textCacheDir)
@@ -739,6 +759,23 @@ internal object AgentRuntimeWire {
                 putString(KEY_TYPE, "gui_control_changed")
                 putString("status", event.status.wireValue)
             }
+
+            is AgentEvent.ToolConfirmationRequested -> {
+                putString(KEY_TYPE, "tool_confirmation_requested")
+                putInt("round", event.round)
+                putString("tool_call_id", event.toolCallId)
+                putString("name", event.name)
+                putString("summary", event.summary)
+                putLong("timeout_ms", event.timeoutMs)
+            }
+
+            is AgentEvent.ToolConfirmationResolved -> {
+                putString(KEY_TYPE, "tool_confirmation_resolved")
+                putInt("round", event.round)
+                putString("tool_call_id", event.toolCallId)
+                putString("decision", event.decision)
+            }
+
             is AgentEvent.RunStarted -> {
                 putString(KEY_TYPE, "run_started")
                 putInt("initial_images", event.initialImages)
@@ -932,6 +969,21 @@ internal object AgentRuntimeWire {
     fun eventFromBundle(bundle: Bundle): AgentEvent? = when (bundle.getString(KEY_TYPE)) {
         "gui_control_changed" -> GuiControlStatus.fromWireValue(bundle.getString("status").orEmpty())
             ?.let { AgentEvent.GuiControlChanged(it) }
+
+        "tool_confirmation_requested" -> AgentEvent.ToolConfirmationRequested(
+            round = bundle.getInt("round"),
+            toolCallId = bundle.getString("tool_call_id").orEmpty(),
+            name = bundle.getString("name").orEmpty(),
+            summary = bundle.getString("summary").orEmpty(),
+            timeoutMs = bundle.getLong("timeout_ms"),
+        )
+
+        "tool_confirmation_resolved" -> AgentEvent.ToolConfirmationResolved(
+            round = bundle.getInt("round"),
+            toolCallId = bundle.getString("tool_call_id").orEmpty(),
+            decision = bundle.getString("decision").orEmpty(),
+        )
+
         "run_started" -> AgentEvent.RunStarted(
             initialImages = bundle.getInt("initial_images"),
             initialImageBytes = bundle.getInt("initial_image_bytes"),
