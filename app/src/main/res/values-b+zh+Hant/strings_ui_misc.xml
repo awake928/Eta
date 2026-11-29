@@ -242,4 +242,7 @@
   <string name="ui_misc_mcp_tools_enabled_header">%1$s · 已啟用 %2$d</string>
   <string name="ui_misc_collapse_description">收合說明</string>
   <string name="ui_misc_expand_description">展開說明</string>
+  <string name="ui_misc_tool_confirm_title">待確認 · %1$s</string>
+  <string name="ui_misc_tool_confirm_allow">允許一次</string>
+  <string name="ui_misc_tool_confirm_deny">拒絕</string>
 </resources>
