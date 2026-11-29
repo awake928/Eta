@@ -107,6 +107,13 @@ internal object AgentToolRequirements {
 
     fun find(name: String): LocalToolRequirement? = definitions[PersonalSearchTools.canonical(name)]
 
+    /**
+     * 命中 [confirmTools] 的工具在执行前必须得到用户确认。
+     * 集合为空时等于不拦截，保持现有「开关允许即执行」的行为。
+     */
+    fun requiresConfirmation(name: String, confirmTools: Set<String>): Boolean =
+        name.isNotEmpty() && PersonalSearchTools.canonical(name) in confirmTools
+
     fun rootRequirement(name: String): RootRequirement =
         requireNotNull(find(name)) { "Missing tool requirements: $name" }.rootRequirement
 
