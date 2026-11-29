@@ -165,6 +165,20 @@ internal class AgentRuntimeClient(
         }
     }
 
+    /**
+     * 回传工具确认结果：decision 取 approved／denied／suspended。
+     * Runtime 侧等待中的 Deferred 会因这条单向消息完成，不需要回执。
+     */
+    fun confirmTool(runId: String, toolCallId: String, decision: String): Boolean {
+        if (runId.isBlank() || toolCallId.isBlank() || decision.isBlank()) return false
+        return withRuntimeMessenger(false) { serviceMessenger ->
+            val msg = Message.obtain(null, AgentRuntimeWire.MSG_TOOL_CONFIRMATION)
+            msg.data = AgentRuntimeWire.toolConfirmationBundle(runId, toolCallId, decision)
+            AgentWireText.send(serviceMessenger, msg)
+            true
+        }
+    }
+
     fun steerRun(runId: String, text: String): SteerOutcome {
         val trimmed = text.trim()
         if (runId.isBlank() || trimmed.isBlank()) return SteerOutcome.Rejected
