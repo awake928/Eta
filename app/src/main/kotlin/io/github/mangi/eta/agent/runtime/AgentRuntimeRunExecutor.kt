@@ -5,6 +5,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.model.AgentConversationCodec
+import io.github.mangi.eta.agent.model.catalog.AgentChoiceToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
@@ -34,6 +35,7 @@ import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.tool.AgentLocalTools
+import io.github.mangi.eta.agent.tool.ChoiceAnswer
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.PendingSkillConflictCapabilityParser
@@ -79,6 +81,9 @@ internal class AgentRuntimeRunExecutor(
     /** 需要确认时的等待入口 (runId, toolCallId)：阻塞到用户点选或超时；省略表示全部放行。 */
     private val awaitToolConfirmation: (String, String) -> ToolConfirmationDecision =
         { _, _ -> ToolConfirmationDecision.APPROVED },
+    /** ask_choice 的等待入口 (runId, toolCallId)；省略表示立即超时。 */
+    private val awaitChoice: (String, String) -> ChoiceAnswer =
+        { _, _ -> ChoiceAnswer.EMPTY },
     /** 需要用户确认的工具名集合；默认空集，保持原有「开关允许即执行」的行为。 */
     private val confirmationTools: () -> Set<String> = { emptySet() },
 ) {
@@ -387,6 +392,9 @@ internal class AgentRuntimeRunExecutor(
                     null
                 }
             val runToolExecutor = AgentModelClient.ToolExecutor { call ->
+                if (call.name == AgentChoiceToolCatalog.ASK_CHOICE) {
+                    return@ToolExecutor askChoice(call, session, request.runId)
+                }
                 // 写操作类工具先停一下：等用户点选，再决定执不执行。
                 if (AgentToolRequirements.requiresConfirmation(call.name, confirmationTools())) {
                     session.emit(
@@ -676,9 +684,66 @@ internal class AgentRuntimeRunExecutor(
         return synchronized(archivedEvents) { archivedEvents.toList() }
     }
 
+    /** ask_choice：把选项交给界面，等用户点选或自己写一句。 */
+    private fun askChoice(
+        call: AgentModelClient.ToolCall,
+        session: AgentRuntimeSession,
+        runId: String,
+    ): AgentModelClient.ToolResult {
+        val args = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
+        val question = args.optString("question").take(200)
+        val options = args.optJSONArray("options") ?: JSONArray()
+        if (question.isBlank() || options.length() < 2) {
+            return AgentModelClient.ToolResult(
+                JSONObject()
+                    .put("ok", false)
+                    .put("code", "INVALID_ARGUMENTS")
+                    .put("message", "ask_choice 需要 question 与至少两个选项（每个选项至少给 label）")
+                    .toString(),
+            )
+        }
+        session.emit(
+            AgentEvent.ChoiceRequested(
+                round = call.round,
+                toolCallId = call.id,
+                question = question,
+                optionsJson = options.toString(),
+                allowCustomText = args.optBoolean("allow_custom_text", true),
+                timeoutMs = CHOICE_TIMEOUT_MS,
+            ),
+        )
+        val answer = awaitChoice(runId, call.id)
+        session.emit(
+            AgentEvent.ChoiceResolved(
+                round = call.round,
+                toolCallId = call.id,
+                selected = answer.selected,
+                text = answer.text,
+            ),
+        )
+        val payload = when {
+            answer.selected.isNotBlank() && answer.selected != CHOICE_CUSTOM ->
+                JSONObject().put("ok", true).put("selected", answer.selected)
+            answer.text.isNotBlank() ->
+                JSONObject().put("ok", true).put("kind", "message").put("text", answer.text)
+            else ->
+                JSONObject()
+                    .put("ok", false)
+                    .put("code", "CHOICE_TIMEOUT")
+                    .put("message", "用户没有回答，本步结束，不要重试")
+        }
+        return AgentModelClient.ToolResult(payload.toString())
+    }
+
     companion object {
         /** 无人值守时的确认等待上限；到点按挂起处理，不判成拒绝。 */
         internal const val TOOL_CONFIRMATION_TIMEOUT_MS = 60_000L
+
+        /** 选项卡片等待上限：比确认长，因为用户要读方案再决定。 */
+        internal const val CHOICE_TIMEOUT_MS = 120_000L
+
+        /** 选项卡片回传 selected 为该值时，表示用户自己写了话。 */
+        internal const val CHOICE_CUSTOM = "custom"
 
         internal fun supportsHistoryTool(operation: String): Boolean =
             operation == AgentRuntimeWire.OP_CHAT || operation == AgentRuntimeWire.OP_COMPACT

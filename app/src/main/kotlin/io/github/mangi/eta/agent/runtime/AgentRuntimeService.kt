@@ -245,6 +245,10 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     resolveToolConfirmation(msg.data)
                 }
 
+                AgentRuntimeWire.MSG_CHOICE_RESULT -> {
+                    resolveChoice(msg.data)
+                }
+
                 AgentRuntimeWire.MSG_ACK_RESULT -> {
                     val runId = AgentRuntimeWire.runIdFromBundle(msg.data ?: return)
                     dispatchResultIo { AgentRuntimeResultStore.remove(this@AgentRuntimeService, runId) }
@@ -564,6 +568,51 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
     private fun confirmationKey(runId: String, toolCallId: String): String = "$runId:$toolCallId"
 
+    /** 等待中的选项卡片回答，key 与确认共用同一套 runId:toolCallId 规则。 */
+    private val pendingChoices = ConcurrentHashMap<
+        String,
+        CompletableDeferred<io.github.mangi.eta.agent.tool.ChoiceAnswer>,
+        >()
+
+    /**
+     * 阻塞等待用户在选项卡片上的回答。
+     * 超时返回 EMPTY，由执行器转成 CHOICE_TIMEOUT 交给模型，而不是当成用户拒绝。
+     */
+    private fun awaitChoice(runId: String, toolCallId: String): io.github.mangi.eta.agent.tool.ChoiceAnswer {
+        val key = confirmationKey(runId, toolCallId)
+        val deferred = CompletableDeferred<io.github.mangi.eta.agent.tool.ChoiceAnswer>()
+        pendingChoices.put(key, deferred)?.complete(io.github.mangi.eta.agent.tool.ChoiceAnswer.EMPTY)
+        return try {
+            runBlocking {
+                withTimeoutOrNull(AgentRuntimeRunExecutor.CHOICE_TIMEOUT_MS) { deferred.await() }
+            } ?: io.github.mangi.eta.agent.tool.ChoiceAnswer.EMPTY
+        } finally {
+            pendingChoices.remove(key)
+        }
+    }
+
+    private fun resolveChoice(data: Bundle?) {
+        if (data == null) return
+        val runId = AgentRuntimeWire.runIdFromBundle(data)
+        val toolCallId = AgentRuntimeWire.toolCallIdFromBundle(data)
+        if (runId.isBlank() || toolCallId.isBlank()) return
+        val answer = io.github.mangi.eta.agent.tool.ChoiceAnswer(
+            selected = AgentRuntimeWire.choiceSelectedFromBundle(data),
+            text = AgentRuntimeWire.choiceTextFromBundle(data),
+        )
+        pendingChoices.remove(confirmationKey(runId, toolCallId))?.complete(answer)
+    }
+
+    /** 停止或终态时释放该 run 剩余的等待，避免线程白等。 */
+    private fun releaseChoices(runId: String) {
+        val prefix = "$runId:"
+        pendingChoices.keys
+            .filter { it.startsWith(prefix) }
+            .forEach { key ->
+                pendingChoices.remove(key)?.complete(io.github.mangi.eta.agent.tool.ChoiceAnswer.EMPTY)
+            }
+    }
+
     private fun executePreparedRun(run: RuntimeRunRegistry.Run) {
         if (!runs.contains(run)) return
         val screenOnBinding = run.session.controller.register { mainHandler.post(::updateKeepScreenOn) }
@@ -588,6 +637,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             persistArtifacts = ::persistRunArtifacts,
             awaitToolConfirmation = ::awaitToolConfirmation,
             confirmationTools = ::confirmationToolNames,
+            awaitChoice = ::awaitChoice,
         ).execute(run.session, run.request)
         if (!outcome.shouldUpdateHost) return
         postTerminalOverlay(

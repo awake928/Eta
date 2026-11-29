@@ -255,4 +255,6 @@
   <string name="ui_misc_tool_confirm_title">Confirm · %1$s</string>
   <string name="ui_misc_tool_confirm_allow">Allow once</string>
   <string name="ui_misc_tool_confirm_deny">Deny</string>
+  <string name="ui_misc_choice_send">Send</string>
+  <string name="ui_misc_choice_custom_hint">Or write your own</string>
 </resources>

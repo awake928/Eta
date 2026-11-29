@@ -113,6 +113,8 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
     // 工具确认是 App 内的卡片交互，系统浮层状态不变。
     is AgentEvent.ToolConfirmationRequested,
     is AgentEvent.ToolConfirmationResolved,
+    is AgentEvent.ChoiceRequested,
+    is AgentEvent.ChoiceResolved,
     -> this
 
     is AgentEvent.UserSupplementReceived -> copy(

@@ -179,6 +179,18 @@ internal class AgentRuntimeClient(
         }
     }
 
+    /** 回传选项卡片的结果：selected 为选项 label 或 "custom"，text 为用户自己写的那句话。 */
+    fun confirmChoice(runId: String, toolCallId: String, selected: String, text: String): Boolean {
+        if (runId.isBlank() || toolCallId.isBlank()) return false
+        if (selected.isBlank() && text.isBlank()) return false
+        return withRuntimeMessenger(false) { serviceMessenger ->
+            val msg = Message.obtain(null, AgentRuntimeWire.MSG_CHOICE_RESULT)
+            msg.data = AgentRuntimeWire.choiceResultBundle(runId, toolCallId, selected, text)
+            AgentWireText.send(serviceMessenger, msg)
+            true
+        }
+    }
+
     fun steerRun(runId: String, text: String): SteerOutcome {
         val trimmed = text.trim()
         if (runId.isBlank() || trimmed.isBlank()) return SteerOutcome.Rejected

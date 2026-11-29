@@ -107,6 +107,9 @@ internal object AgentRuntimeWire {
     /** client -> service：回传工具确认结果（approved／denied／suspended）。 */
     const val MSG_TOOL_CONFIRMATION = 20
 
+    /** client -> service：回传选项卡片的选择结果（selected + text）。 */
+    const val MSG_CHOICE_RESULT = 21
+
     private const val MODULE_PACKAGE = "io.github.mangi.eta"
     private const val SERVICE_CLASS = "io.github.mangi.eta.agent.runtime.AgentRuntimeService"
 
@@ -711,6 +714,25 @@ internal object AgentRuntimeWire {
     fun toolConfirmationDecisionFromBundle(bundle: Bundle): String =
         bundle.getString("decision").orEmpty()
 
+    /** 选项卡片回传包；selected 为选项 label 或 "custom"，text 为用户自己写的那句话。 */
+    fun choiceResultBundle(
+        runId: String,
+        toolCallId: String,
+        selected: String,
+        text: String,
+    ): Bundle = Bundle().apply {
+        putString(KEY_RUN_ID, runId)
+        putString("tool_call_id", toolCallId)
+        putString("selected", selected)
+        AgentWireText.put(this, "choice_text", text, null)
+    }
+
+    fun choiceSelectedFromBundle(bundle: Bundle): String =
+        bundle.getString("selected").orEmpty()
+
+    fun choiceTextFromBundle(bundle: Bundle): String =
+        AgentWireText.read(bundle, "choice_text").orEmpty()
+
     fun steerBundle(runId: String, text: String, textCacheDir: File? = null): Bundle = Bundle().apply {
         putString(KEY_RUN_ID, runId)
         AgentWireText.put(this, KEY_STEER_TEXT, text, textCacheDir)
@@ -774,6 +796,24 @@ internal object AgentRuntimeWire {
                 putInt("round", event.round)
                 putString("tool_call_id", event.toolCallId)
                 putString("decision", event.decision)
+            }
+
+            is AgentEvent.ChoiceRequested -> {
+                putString(KEY_TYPE, "choice_requested")
+                putInt("round", event.round)
+                putString("tool_call_id", event.toolCallId)
+                putString("question", event.question)
+                putString("options_json", event.optionsJson)
+                putBoolean("allow_custom_text", event.allowCustomText)
+                putLong("timeout_ms", event.timeoutMs)
+            }
+
+            is AgentEvent.ChoiceResolved -> {
+                putString(KEY_TYPE, "choice_resolved")
+                putInt("round", event.round)
+                putString("tool_call_id", event.toolCallId)
+                putString("selected", event.selected)
+                putString("text", event.text)
             }
 
             is AgentEvent.RunStarted -> {
@@ -982,6 +1022,22 @@ internal object AgentRuntimeWire {
             round = bundle.getInt("round"),
             toolCallId = bundle.getString("tool_call_id").orEmpty(),
             decision = bundle.getString("decision").orEmpty(),
+        )
+
+        "choice_requested" -> AgentEvent.ChoiceRequested(
+            round = bundle.getInt("round"),
+            toolCallId = bundle.getString("tool_call_id").orEmpty(),
+            question = bundle.getString("question").orEmpty(),
+            optionsJson = bundle.getString("options_json").orEmpty(),
+            allowCustomText = bundle.getBoolean("allow_custom_text", true),
+            timeoutMs = bundle.getLong("timeout_ms"),
+        )
+
+        "choice_resolved" -> AgentEvent.ChoiceResolved(
+            round = bundle.getInt("round"),
+            toolCallId = bundle.getString("tool_call_id").orEmpty(),
+            selected = bundle.getString("selected").orEmpty(),
+            text = bundle.getString("text").orEmpty(),
         )
 
         "run_started" -> AgentEvent.RunStarted(

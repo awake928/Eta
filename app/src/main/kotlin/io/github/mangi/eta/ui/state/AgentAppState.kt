@@ -2371,6 +2371,23 @@ internal class AgentAppState(
         }
     }
 
+    /** 正在等待用户点选或自己写一句的选项卡片。 */
+    var pendingChoice by mutableStateOf<PendingChoice?>(null)
+        private set
+
+    /**
+     * 交回选项结果：点选时 [selected] 为选项 label 且 [text] 为空；
+     * 自己写一句时 [selected] 传 "custom"，内容放 [text]。
+     * 同样不在这里清空状态，收起交给 ChoiceResolved 事件。
+     */
+    fun resolveChoice(pending: PendingChoice, selected: String, text: String) {
+        if (selected.isBlank() && text.isBlank()) return
+        scope.launch(Dispatchers.IO) {
+            AgentRuntimeClient(appContext, AndroidAgentLogger)
+                .confirmChoice(pending.runId, pending.toolCallId, selected, text)
+        }
+    }
+
     private fun enqueueRunEvent(runId: String, event: AgentEvent) {
         runStore.enqueue(runId, event)
     }
@@ -2399,6 +2416,33 @@ internal class AgentAppState(
                     toolName = event.name,
                     summary = event.summary,
                 )
+            }
+
+            is AgentEvent.ChoiceRequested -> {
+                val options = runCatching {
+                    val array = org.json.JSONArray(event.optionsJson)
+                    (0 until array.length()).mapNotNull { index ->
+                        val item = array.optJSONObject(index) ?: return@mapNotNull null
+                        val label = item.optString("label").takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        ChoiceOption(label = label, detail = item.optString("detail"))
+                    }
+                }.getOrDefault(emptyList())
+                if (options.size >= 2) {
+                    pendingChoice = PendingChoice(
+                        runId = runId,
+                        toolCallId = event.toolCallId,
+                        question = event.question,
+                        options = options,
+                        allowCustomText = event.allowCustomText,
+                    )
+                }
+            }
+
+            is AgentEvent.ChoiceResolved -> {
+                if (pendingChoice?.toolCallId == event.toolCallId) {
+                    pendingChoice = null
+                }
             }
 
             is AgentEvent.ToolConfirmationResolved -> {

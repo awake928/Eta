@@ -41,6 +41,32 @@ internal sealed interface AgentEvent {
                 "decision=${decision.toSafeLogToken()}"
     }
 
+    /** 模型调 ask_choice 后，UI 展开选项卡片并等待用户回答。 */
+    data class ChoiceRequested(
+        val round: Int,
+        val toolCallId: String,
+        val question: String,
+        val optionsJson: String,
+        val allowCustomText: Boolean,
+        val timeoutMs: Long,
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "choice_requested round=$round, call=${toolCallId.toSafeLogToken()}, " +
+                "timeout_ms=$timeoutMs"
+    }
+
+    /** 选项卡片已收起；selected 为选项 label 或 "custom"，text 为用户自己写的那句话。 */
+    data class ChoiceResolved(
+        val round: Int,
+        val toolCallId: String,
+        val selected: String,
+        val text: String,
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "choice_resolved round=$round, call=${toolCallId.toSafeLogToken()}, " +
+                "selected=${selected.toSafeLogToken()}"
+    }
+
     data class ContextCompaction(
         val operationId: String,
         val phase: String,

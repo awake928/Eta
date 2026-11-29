@@ -35,6 +35,8 @@ internal class AgentRunMessageProjector(
         // 工具确认只驱动确认卡片，不产生聊天消息。
         is AgentEvent.ToolConfirmationRequested,
         is AgentEvent.ToolConfirmationResolved,
+        is AgentEvent.ChoiceRequested,
+        is AgentEvent.ChoiceResolved,
         -> messages
         is AgentEvent.AssistantBlockStart ->
             startAssistantBlock(runId, event, messages, replayEpochMs = replayEpochMs)

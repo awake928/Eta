@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -918,6 +920,80 @@ fun AgentAppRoot(
             onConfirm = { agentState.resolveToolConfirmation("approved") },
             cancelText = stringResource(R.string.ui_misc_tool_confirm_deny),
         )
+    }
+
+    // 选项卡片：用户点选或自己写一句。同样只由 ChoiceResolved 驱动收起。
+    var retainedChoice by remember { mutableStateOf<PendingChoice?>(null) }
+    agentState.pendingChoice?.let { retainedChoice = it }
+    val choiceInputState = remember(retainedChoice?.toolCallId) { TextFieldState("") }
+    if (retainedChoice != null) {
+        GlassDialog(
+            show = agentState.pendingChoice != null,
+            backdrop = sceneBackdrop,
+            title = retainedChoice?.question.orEmpty(),
+            onDismissRequest = {},
+            onDismissFinished = {
+                if (agentState.pendingChoice == null) retainedChoice = null
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                retainedChoice?.options?.forEach { option ->
+                    GlassDialogButton(
+                        onClick = {
+                            retainedChoice?.let { pending ->
+                                agentState.resolveChoice(pending, option.label, "")
+                            }
+                        },
+                        role = GlassDialogButtonRole.Normal,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = option.label,
+                                style = MiuixTheme.textStyles.button,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (option.detail.isNotBlank()) {
+                                Text(
+                                    text = option.detail,
+                                    style = MiuixTheme.textStyles.button,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (retainedChoice?.allowCustomText == true) {
+                    GlassTextField(
+                        state = choiceInputState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        label = stringResource(R.string.ui_misc_choice_custom_hint),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    GlassDialogButton(
+                        onClick = {
+                            val text = choiceInputState.text.toString().trim()
+                            retainedChoice?.let { pending ->
+                                if (text.isNotEmpty()) {
+                                    agentState.resolveChoice(pending, "custom", text)
+                                }
+                            }
+                        },
+                        role = GlassDialogButtonRole.Normal,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ui_misc_choice_send),
+                            style = MiuixTheme.textStyles.button,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
     }
     var retainedNotice by remember { mutableStateOf<String?>(null) }
     characterStore.notice?.let { retainedNotice = it }

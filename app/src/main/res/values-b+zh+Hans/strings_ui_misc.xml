@@ -245,4 +245,6 @@
   <string name="ui_misc_tool_confirm_title">待确认 · %1$s</string>
   <string name="ui_misc_tool_confirm_allow">允许一次</string>
   <string name="ui_misc_tool_confirm_deny">拒绝</string>
+  <string name="ui_misc_choice_send">发送</string>
+  <string name="ui_misc_choice_custom_hint">或者，自己说一句</string>
 </resources>
