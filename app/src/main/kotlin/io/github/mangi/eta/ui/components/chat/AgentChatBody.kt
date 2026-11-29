@@ -318,6 +318,8 @@ internal fun AgentChatBody(
             onLoadEarlierMessages = onLoadEarlierMessages,
             onHistoryViewportChanged = onHistoryViewportChanged,
             topInset = topInset,
+            pendingChoice = pendingChoice,
+            onResolveChoice = onResolveChoice,
             modifier = modifier,
         )
     }
@@ -379,6 +381,8 @@ private fun AgentChatScaffold(
     onLoadEarlierMessages: () -> Unit,
     onHistoryViewportChanged: (Boolean) -> Unit,
     topInset: Dp,
+    pendingChoice: PendingChoice? = null,
+    onResolveChoice: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val chatBackdrop = rememberGlassBackdrop()
@@ -468,6 +472,8 @@ private fun AgentChatScaffold(
                     historyLoadState = historyLoadState,
                     onLoadEarlierMessages = onLoadEarlierMessages,
                     onHistoryViewportChanged = onHistoryViewportChanged,
+                    pendingChoice = pendingChoice,
+                    onResolveChoice = onResolveChoice,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -503,6 +509,8 @@ internal fun AgentConversationMessages(
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
     onLoadEarlierMessages: () -> Unit = {},
     onHistoryViewportChanged: (Boolean) -> Unit = {},
+    pendingChoice: PendingChoice? = null,
+    onResolveChoice: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     // 上一版条目只作复用比对，不参与组合观察。
