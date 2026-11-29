@@ -138,25 +138,33 @@ internal class BackgroundTerminalJobs(
      * 每秒覆盖一次，进程被系统杀掉时文件会停在最后一次快照，UI 读到 running 但进程已消失
      * 由 interface 侧按 updated_at 判断是否过期。
      */
+    /** UI 同进程订阅快照；daemon 这类不走 monitor 的状态变化后，主动刷一次。 */
+    @Synchronized
+    fun publishSnapshotNow() {
+        if (!closed) publishState()
+    }
+
     private fun publishState() {
+        val entries = supervisor.list()
+        val tasks = JSONArray()
+        entries.forEach { entry ->
+            val task = entry.task
+            tasks.put(
+                JSONObject()
+                    .put("id", task.id)
+                    .put("label", task.description)
+                    .put("kind", if (task.commandTask) "job" else "service")
+                    .put("running", task.completedAt == null)
+                    .put("started_at", task.startedAt),
+            )
+        }
+        val json = JSONObject()
+            .put("updated_at", System.currentTimeMillis())
+            .put("tasks", tasks)
+        // 同进程 UI 直接订阅这块内存，即时刷新；不再依赖文件 + inotify。
+        BackgroundTaskState.publish(json.toString())
         val file = stateFile ?: return
         runCatching {
-            val entries = supervisor.list()
-            val tasks = JSONArray()
-            entries.forEach { entry ->
-                val task = entry.task
-                tasks.put(
-                    JSONObject()
-                        .put("id", task.id)
-                        .put("label", task.description)
-                        .put("kind", if (task.commandTask) "job" else "service")
-                        .put("running", task.completedAt == null)
-                        .put("started_at", task.startedAt),
-                )
-            }
-            val json = JSONObject()
-                .put("updated_at", System.currentTimeMillis())
-                .put("tasks", tasks)
             file.parentFile?.mkdirs()
             file.writeText(json.toString())
         }

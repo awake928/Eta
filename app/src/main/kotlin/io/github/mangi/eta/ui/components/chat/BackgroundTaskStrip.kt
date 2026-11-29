@@ -1,9 +1,5 @@
 package io.github.mangi.eta.ui.components.chat
 
-import android.content.Context
-import android.os.FileObserver
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -17,31 +13,27 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mangi.eta.agent.terminal.BackgroundTaskState
 import org.json.JSONArray
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.io.File
 
 /** 一条后台任务在界面上的投影；只保留渲染要用的字段。 */
 internal data class BackgroundTaskUi(
@@ -49,8 +41,6 @@ internal data class BackgroundTaskUi(
     val label: String,
     val isService: Boolean,
 )
-
-private const val STATE_FILE = "background-tasks.json"
 
 /** 超过这个时间没更新，说明 Runtime 已经没了，别把陈旧的快照当活的。 */
 private const val STALE_MS = 90_000L
@@ -61,33 +51,14 @@ private val StripCornerRadius = 16.dp
 /**
  * 后台任务状态条：贴在输入框正上方，只在有任务时出现。
  *
- * 容器与排版刻意对齐 `AgentChatQueueStrip`：同一套 squircle 表面、主题色和圆角，
- * 两条件同时出现时看起来是同一族元素，而不是外挂进来的一块。
+ * Runtime 与 UI 同进程，直接订阅 [BackgroundTaskState.snapshot] 这块内存；
+ * 不再靠文件 + inotify（Android 14+ 对应用私有目录的 inotify 有限制，FileObserver 实测收不到事件）。
+ * 容器与排版对齐 `AgentChatQueueStrip`。
  */
 @Composable
 internal fun BackgroundTaskStrip(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    var tasks by remember { mutableStateOf(emptyList<BackgroundTaskUi>()) }
-
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-
-    DisposableEffect(context) {
-        tasks = readBackgroundTasks(context)
-        // 监听家目录下 background-tasks.json：Runtime 每次 publishState 写文件时 inotify 立即回调，
-        // 不再按固定间隔轮询；监听父目录，文件尚未创建或被删后重建也能覆盖到。
-        val observer = object : FileObserver(
-            context.filesDir,
-            FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.CREATE or FileObserver.DELETE,
-        ) {
-            override fun onEvent(event: Int, path: String?) {
-                if (path == STATE_FILE) {
-                    mainHandler.post { tasks = readBackgroundTasks(context) }
-                }
-            }
-        }
-        observer.startWatching()
-        onDispose { observer.stopWatching() }
-    }
+    val snapshot by BackgroundTaskState.snapshot.collectAsState()
+    val tasks = remember(snapshot) { parseBackgroundTasks(snapshot) }
 
     AnimatedVisibility(
         visible = tasks.isNotEmpty(),
@@ -154,11 +125,10 @@ private fun PulsingDot() {
     )
 }
 
-private fun readBackgroundTasks(context: Context): List<BackgroundTaskUi> {
-    val file = File(context.filesDir, STATE_FILE)
-    if (!file.exists()) return emptyList()
+private fun parseBackgroundTasks(raw: String?): List<BackgroundTaskUi> {
+    if (raw.isNullOrBlank()) return emptyList()
     return runCatching {
-        val json = JSONObject(file.readText())
+        val json = JSONObject(raw)
         if (System.currentTimeMillis() - json.optLong("updated_at") > STALE_MS) {
             return@runCatching emptyList()
         }

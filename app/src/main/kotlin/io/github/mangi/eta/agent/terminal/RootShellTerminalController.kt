@@ -231,16 +231,19 @@ internal class RootShellTerminalController(
         environmentPreflight(normalizedIdentity, normalizedEnvironment)?.let { return it }
         val safeCwd = normalizeCwd(cwd, normalizedEnvironment, normalizedIdentity)
         return when (val result = supervisor.start(trimmed, safeCwd, normalizedIdentity, normalizedEnvironment)) {
-            is DaemonStartResult.Started -> JSONObject()
-                .put("ok", true)
-                .put("tool", "terminal_daemon")
-                .put("action", "start")
-                .put("task_id", result.task.id)
-                .put("pid", result.task.pid)
-                .put("identity", result.task.identity)
-                .put("environment", result.task.environment.wireName)
-                .put("cwd", result.task.cwd)
-                .toString()
+            is DaemonStartResult.Started -> {
+                backgroundJobs?.publishSnapshotNow()
+                JSONObject()
+                    .put("ok", true)
+                    .put("tool", "terminal_daemon")
+                    .put("action", "start")
+                    .put("task_id", result.task.id)
+                    .put("pid", result.task.pid)
+                    .put("identity", result.task.identity)
+                    .put("environment", result.task.environment.wireName)
+                    .put("cwd", result.task.cwd)
+                    .toString()
+            }
             is DaemonStartResult.Failed -> errorJson(result.code, result.message)
         }
     }
@@ -300,6 +303,7 @@ internal class RootShellTerminalController(
         if (!supervisor.stop(taskId)) {
             return errorJson("DAEMON_STOP_FAILED", "守护任务停止失败，请重试")
         }
+        backgroundJobs?.publishSnapshotNow()
         return JSONObject()
             .put("ok", true)
             .put("tool", "terminal_daemon")
