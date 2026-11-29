@@ -93,7 +93,6 @@ internal fun BackgroundTaskStrip(modifier: Modifier = Modifier) {
 
         Row(
             modifier = modifier
-                .fillMaxWidth()
                 .squircleSurface(
                     color = MiuixTheme.colorScheme.surfaceContainer,
                     cornerRadius = StripCornerRadius,
@@ -103,7 +102,7 @@ internal fun BackgroundTaskStrip(modifier: Modifier = Modifier) {
                     color = MiuixTheme.colorScheme.outline.copy(alpha = 0.55f),
                     cornerRadius = StripCornerRadius,
                 )
-                .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PulsingDot()
@@ -115,17 +114,6 @@ internal fun BackgroundTaskStrip(modifier: Modifier = Modifier) {
                 maxLines = 1,
                 modifier = Modifier.padding(start = 6.dp),
             )
-            tasks.firstOrNull()?.label?.let { label ->
-                Text(
-                    text = label,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 8.dp),
-                )
-            }
         }
     }
 }
