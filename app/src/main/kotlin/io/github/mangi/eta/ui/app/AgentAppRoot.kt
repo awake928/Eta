@@ -928,7 +928,6 @@ fun AgentAppRoot(
     // 选项卡片：用户点选或自己写一句。同样只由 ChoiceResolved 驱动收起。
     var retainedChoice by remember { mutableStateOf<PendingChoice?>(null) }
     agentState.pendingChoice?.let { retainedChoice = it }
-    val choiceInputState = remember(retainedChoice?.toolCallId) { TextFieldState("") }
     if (retainedChoice != null) {
         GlassDialog(
             show = agentState.pendingChoice != null,
@@ -956,35 +955,6 @@ fun AgentAppRoot(
                         }
                     },
                 )
-                run {
-                    GlassTextField(
-                        state = choiceInputState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        label = stringResource(R.string.ui_misc_choice_custom_hint),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp),
-                    )
-                    GlassDialogButton(
-                        onClick = {
-                            val text = choiceInputState.text.toString().trim()
-                            retainedChoice?.let { pending ->
-                                if (text.isNotEmpty()) {
-                                    agentState.resolveChoice(pending, "custom", text)
-                                }
-                            }
-                        },
-                        role = GlassDialogButtonRole.Normal,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.ui_misc_choice_send),
-                            style = MiuixTheme.textStyles.button,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
             }
         }
     }
