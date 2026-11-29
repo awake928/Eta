@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -102,24 +103,23 @@ internal fun BackgroundTaskStrip(modifier: Modifier = Modifier) {
                     color = MiuixTheme.colorScheme.outline.copy(alpha = 0.55f),
                     cornerRadius = StripCornerRadius,
                 )
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PulsingDot()
             Text(
                 text = summary,
                 style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.primary,
-                fontSize = 12.sp,
                 maxLines = 1,
                 modifier = Modifier.padding(start = 6.dp),
             )
             tasks.firstOrNull()?.label?.let { label ->
                 Text(
                     text = label,
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    fontSize = 12.sp,
                     maxLines = 1,
                     modifier = Modifier
                         .weight(1f)
