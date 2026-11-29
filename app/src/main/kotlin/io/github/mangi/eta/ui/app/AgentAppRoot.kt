@@ -428,6 +428,10 @@ fun AgentAppRoot(
                                 isBranching = agentState.isBranchingCurrentConversation,
                                 conversationKey = agentState.conversationPaneState.selectedConversationId,
                                 topInset = shellPadding.calculateTopPadding(),
+                                pendingChoice = agentState.pendingChoice,
+                                onResolveChoice = { selected, text ->
+                                    agentState.pendingChoice?.let { agentState.resolveChoice(it, selected, text) }
+                                },
                                 onAction = { action ->
                                     when (action) {
                                         is AgentHomeAction.ReasoningEffortChanged ->
@@ -929,8 +933,7 @@ fun AgentAppRoot(
     // 选项卡片：用户点选或自己写一句。同样只由 ChoiceResolved 驱动收起。
     var retainedChoice by remember { mutableStateOf<PendingChoice?>(null) }
     agentState.pendingChoice?.let { retainedChoice = it }
-    if (retainedChoice != null) {
-        val choiceOptions = retainedChoice?.options.orEmpty()
+    if (retainedChoice != null && retainedChoice?.options.isNullOrEmpty()) {
         GlassDialog(
             show = agentState.pendingChoice != null,
             backdrop = sceneBackdrop,
@@ -941,37 +944,22 @@ fun AgentAppRoot(
             },
         ) {
             Column {
-                if (choiceOptions.isNotEmpty()) {
-                    choiceOptions.forEachIndexed { index, option ->
-                        OptionCard(
-                            index = index,
-                            option = option,
-                            onClick = {
-                                retainedChoice?.let { pending ->
-                                    agentState.resolveChoice(pending, option.label, "")
-                                }
-                            },
-                            modifier = Modifier.padding(vertical = 4.dp),
-                        )
-                    }
-                } else {
-                    DialogActions(
-                        confirmText = retainedChoice?.confirmLabel.orEmpty(),
-                        cancelText = retainedChoice?.cancelLabel.orEmpty(),
-                        destructive = retainedChoice?.destructive == true,
-                        actionsFirst = retainedChoice?.destructive == true,
-                        onCancel = {
-                            retainedChoice?.let { pending ->
-                                agentState.resolveChoice(pending, "cancel", "")
-                            }
-                        },
-                        onConfirm = {
-                            retainedChoice?.let { pending ->
-                                agentState.resolveChoice(pending, "confirm", "")
-                            }
-                        },
-                    )
-                }
+                DialogActions(
+                    confirmText = retainedChoice?.confirmLabel.orEmpty(),
+                    cancelText = retainedChoice?.cancelLabel.orEmpty(),
+                    destructive = retainedChoice?.destructive == true,
+                    actionsFirst = retainedChoice?.destructive == true,
+                    onCancel = {
+                        retainedChoice?.let { pending ->
+                            agentState.resolveChoice(pending, "cancel", "")
+                        }
+                    },
+                    onConfirm = {
+                        retainedChoice?.let { pending ->
+                            agentState.resolveChoice(pending, "confirm", "")
+                        }
+                    },
+                )
             }
         }
     }

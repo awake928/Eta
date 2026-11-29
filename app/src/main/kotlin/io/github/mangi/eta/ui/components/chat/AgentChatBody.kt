@@ -91,6 +91,8 @@ import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.MessageEditUiState
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
+import io.github.mangi.eta.ui.state.PendingChoice
+import io.github.mangi.eta.ui.components.ChoiceInlineCard
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
@@ -187,6 +189,8 @@ internal fun AgentChatBody(
     onHistoryViewportChanged: (Boolean) -> Unit = {},
     isDrawerOpen: Boolean = false,
     topInset: Dp = 0.dp,
+    pendingChoice: PendingChoice? = null,
+    onResolveChoice: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val visibleMessages = remember(messages, messageEdit?.targetMessageId, messageEdit?.preserveFollowingMessages) {
@@ -854,6 +858,16 @@ internal fun AgentConversationMessages(
                                 modifier = itemModifier,
                             )
                         }
+                    }
+                }
+                pendingChoice?.takeIf { it.options.isNotEmpty() }?.let { pending ->
+                    item(key = "choice_inline_card") {
+                        ChoiceInlineCard(
+                            pending = pending,
+                            onPick = { label -> onResolveChoice(label, "") },
+                            onCustom = { text -> onResolveChoice("custom", text) },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
                     }
                 }
                 item(key = ChatBottomSentinelKey) {
