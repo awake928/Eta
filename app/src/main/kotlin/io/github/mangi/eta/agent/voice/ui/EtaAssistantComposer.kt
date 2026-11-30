@@ -235,8 +235,8 @@ private fun AssistantInputBar(
     }
     val trailingEnabled = speech.phase != EtaSpeechPhase.RECOGNIZING &&
         (recognitionEnabled || canSubmit || state.phase == EtaVoicePhase.PROCESSING)
-    // 与 ColorOS 键盘发送键同一支蓝，避免和主题 primary 打架。
-    val sendActionColor = Color(0xFF4C7DFD)
+    // ColorOS 键盘发送键实测色 rgb(97,111,242)，比主题 primary 更深也更偏紫。
+    val sendActionColor = Color(0xFF616FF2)
     val trailingContainerColor by animateColorAsState(
         targetValue = when {
             speech.holdToTalk -> sendActionColor
@@ -277,7 +277,7 @@ private fun AssistantInputBar(
             .background(
                 brush = Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0f to Color.White.copy(alpha = if (colors.dark) 0.07f else 0.62f),
+                        0f to Color.White.copy(alpha = if (colors.dark) 0.03f else 0.62f),
                         0.5f to Color.Transparent,
                     ),
                 ),
