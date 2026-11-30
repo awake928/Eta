@@ -881,17 +881,27 @@ internal class AgentRuntimeRunExecutor(
             ),
         )
         val payload = when {
-            answer.selected.isNotBlank() &&
-                answer.selected != CHOICE_CONFIRM &&
-                answer.selected != CHOICE_CANCEL ->
-                JSONObject().put("ok", true).put("selected", answer.selected)
+            // 逃逸口优先：用户自己写的那句话就是完整回答，selected 只是来源标记。
+            // UI 走逃逸口时回传 selected = "custom"，若先判 selected 非空就会把 text 吞掉。
             answer.text.isNotBlank() ->
-                JSONObject().put("ok", true).put("kind", "message").put("text", answer.text)
+                JSONObject()
+                    .put("ok", true)
+                    .put("kind", "message")
+                    .put("text", answer.text)
+                    .put("selected", answer.selected.ifBlank { CHOICE_CUSTOM })
             answer.selected == CHOICE_CANCEL ->
                 JSONObject()
                     .put("ok", true)
                     .put("selected", CHOICE_CANCEL)
                     .put("message", "用户取消，不要重试")
+            answer.selected == CHOICE_CUSTOM ->
+                // 只点进逃逸口但没写内容：明说没有可用回答，不能当成选中了某个方案。
+                JSONObject()
+                    .put("ok", false)
+                    .put("code", "NO_ANSWER")
+                    .put("message", "用户点了自定义但没输入内容，本步没有可用回答")
+            answer.selected.isNotBlank() && answer.selected != CHOICE_CONFIRM ->
+                JSONObject().put("ok", true).put("selected", answer.selected)
             else ->
                 JSONObject()
                     .put("ok", false)
@@ -911,6 +921,9 @@ internal class AgentRuntimeRunExecutor(
         /** 选项卡片回传 selected 为这两个值时，表示点了动作／取消。 */
         internal const val CHOICE_CONFIRM = "confirm"
         internal const val CHOICE_CANCEL = "cancel"
+
+        /** 走逃逸口时 selected 用的标记；真正的回答在 text 里，UI 侧（ChoiceInlineCard）发的是同一字面量。 */
+        internal const val CHOICE_CUSTOM = "custom"
 
         /** 走终端的三个工具，命令内容需要扫描。 */
         internal val TerminalCommandTools = setOf("terminal", "terminal_job", "terminal_daemon")
