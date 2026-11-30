@@ -138,7 +138,8 @@ class AgentPromptBuilderTest {
         assertTrue(messages.systemContents().any { it.contains("不要仅因截断请求截图") })
         assertTrue(messages.systemContents().any { it.contains("主动调用当前已公开的只读工具获取证据") })
         assertTrue(messages.systemContents().any { it.contains("工具已向你公开表示对应能力已由用户开启") })
-        assertTrue(messages.systemContents().any { it.contains("系统记忆") })
+        // 本用例未传 memoryContext（默认 DISABLED），记忆章节按 enabled 门控，不应出现在系统提示里
+        assertFalse(messages.systemContents().any { it.contains("持久记忆已启用") })
         assertTrue(messages.systemContents().any { it.contains("执行有界查询，不修改源数据") })
         assertTrue(messages.systemContents().any { it.contains("合法且克制的 GitHub Flavored Markdown") })
         assertTrue(messages.systemContents().any { it.contains("不用整句粗体冒充标题") })
