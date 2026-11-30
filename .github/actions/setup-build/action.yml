@@ -11,10 +11,23 @@ runs:
         java-version: "25"
 
     # setup-gradle 默认执行 Gradle Wrapper 校验，无需单独的校验步骤
+    # 关掉它自带的 basic 缓存：key 每次构建都不同（实测 11 份 setup-java-*gradle-<不同hash>），
+    # 从不命中却不断新增，曾累积 8.5 GB 逼近 10 GB 配额上限。
     - name: 配置 Gradle
       uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6
       with:
-        cache-provider: basic
+        cache-disabled: true
+
+    # 固定 key 的 Gradle 依赖缓存：依赖声明不变就一直命中，变了也有前缀兜底
+    - name: 缓存 Gradle 依赖
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: gradle-deps-${{ runner.os }}-${{ hashFiles('**/gradle-wrapper.properties', '**/gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.gradle') }}
+        restore-keys: |
+          gradle-deps-${{ runner.os }}-
 
     - name: 配置 Android SDK 工具
       uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4
