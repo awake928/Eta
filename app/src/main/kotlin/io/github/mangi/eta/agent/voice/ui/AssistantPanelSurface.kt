@@ -90,9 +90,6 @@ internal data class EtaVoicePanelColors(
     /** 输入框描边上下两端颜色：键盘按键是上亮下暗，输入框跟同一套语言。 */
     val inputStrokeTop: Color = Color.Unspecified,
     val inputStrokeBottom: Color = Color.Unspecified,
-    /** 输入框描边上下两端颜色：键盘按键是上亮下暗，输入框跟着走同一套。 */
-    val inputStrokeTop: Color = Color.Unspecified,
-    val inputStrokeBottom: Color = Color.Unspecified,
     val idleScrim: Color,
     val sheetScrim: Color,
     val voiceBottomCushion: Color,
