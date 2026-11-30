@@ -463,7 +463,7 @@ private fun AgentChatScaffold(
                     scrollState = scrollState,
                     isStreaming = isStreaming,
                     topInset = topInset,
-                    bottomInset = bottomPadding + if (confirmBarVisible) 152.dp else 0.dp,
+                    bottomInset = bottomPadding + if (confirmBarVisible) 184.dp else 0.dp,
                     keepBottomAnchored = keepBottomAnchored,
                     onBottomAnchorChanged = onBottomAnchorChanged,
                     onSuggestionClick = onSuggestionClick,
@@ -489,34 +489,39 @@ private fun AgentChatScaffold(
                 )
             }
             // 确认条浮在内容上方但不拦手势：卡片外没有指针输入，列表照样能滑、能读上面的清单。
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = bottomPadding + 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            AnimatedVisibility(
+                visible = confirmBarVisible,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(tween(140)) + slideInVertically(tween(200)) { it / 3 },
+                exit = fadeOut(tween(90)),
             ) {
-                pendingToolConfirmation?.let { pending ->
-                    PendingConfirmBar(
-                        title = stringResource(R.string.ui_misc_tool_confirm_title, pending.toolName),
-                        summary = pending.summary,
-                        confirmText = stringResource(R.string.ui_misc_tool_confirm_allow),
-                        cancelText = stringResource(R.string.ui_misc_tool_confirm_deny),
-                        destructive = true,
-                        onConfirm = { onResolveToolConfirmation("approved") },
-                        onCancel = { onResolveToolConfirmation("denied") },
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                }
-                pendingChoice?.takeIf { it.options.isEmpty() }?.let { pending ->
-                    PendingConfirmBar(
-                        title = pending.question,
-                        confirmText = pending.confirmLabel,
-                        cancelText = pending.cancelLabel,
-                        destructive = pending.destructive,
-                        onConfirm = { onResolveChoice("confirm", "") },
-                        onCancel = { onResolveChoice("cancel", "") },
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
+                Column(
+                    modifier = Modifier.padding(bottom = bottomPadding + 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    pendingToolConfirmation?.let { pending ->
+                        PendingConfirmBar(
+                            title = stringResource(R.string.ui_misc_tool_confirm_title, pending.toolName),
+                            summary = pending.summary,
+                            confirmText = stringResource(R.string.ui_misc_tool_confirm_allow),
+                            cancelText = stringResource(R.string.ui_misc_tool_confirm_deny),
+                            destructive = true,
+                            onConfirm = { onResolveToolConfirmation("approved") },
+                            onCancel = { onResolveToolConfirmation("denied") },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                    pendingChoice?.takeIf { it.options.isEmpty() }?.let { pending ->
+                        PendingConfirmBar(
+                            title = pending.question,
+                            confirmText = pending.confirmLabel,
+                            cancelText = pending.cancelLabel,
+                            destructive = pending.destructive,
+                            onConfirm = { onResolveChoice("confirm", "") },
+                            onCancel = { onResolveChoice("cancel", "") },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
                 }
             }
         }
