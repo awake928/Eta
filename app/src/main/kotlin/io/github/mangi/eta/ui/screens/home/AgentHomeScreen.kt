@@ -15,6 +15,7 @@ import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.ui.components.chat.chatConversationCompositionKey
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.state.PendingChoice
+import io.github.mangi.eta.ui.state.PendingToolConfirmation
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.AgentHomeAction
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
@@ -40,6 +41,8 @@ internal fun AgentHomeScreen(
     topInset: Dp = 0.dp,
     pendingChoice: PendingChoice? = null,
     onResolveChoice: (String, String) -> Unit = { _, _ -> },
+    pendingToolConfirmation: PendingToolConfirmation? = null,
+    onResolveToolConfirmation: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // key 内保持完整分支，避免提前返回遗留无法转换为 DEX 的编译器标记。
@@ -112,6 +115,8 @@ internal fun AgentHomeScreen(
                     isDrawerOpen = isDrawerOpen,
                     pendingChoice = pendingChoice,
                     onResolveChoice = onResolveChoice,
+                    pendingToolConfirmation = pendingToolConfirmation,
+                    onResolveToolConfirmation = onResolveToolConfirmation,
                     modifier = modifier,
                 )
             }

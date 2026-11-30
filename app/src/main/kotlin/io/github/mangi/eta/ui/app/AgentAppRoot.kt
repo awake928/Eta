@@ -130,8 +130,6 @@ import io.github.mangi.eta.ui.state.ArchivedConversationRequest
 import io.github.mangi.eta.ui.state.CharacterLibraryViewModel
 import io.github.mangi.eta.ui.state.CommunityCatalogViewModel
 import io.github.mangi.eta.ui.state.ConversationMarkdownExporter
-import io.github.mangi.eta.ui.state.PendingChoice
-import io.github.mangi.eta.ui.state.PendingToolConfirmation
 import io.github.mangi.eta.ui.state.buildToolsState
 
 /**
@@ -431,6 +429,10 @@ fun AgentAppRoot(
                                 pendingChoice = agentState.pendingChoice,
                                 onResolveChoice = { selected, text ->
                                     agentState.pendingChoice?.let { agentState.resolveChoice(it, selected, text) }
+                                },
+                                pendingToolConfirmation = agentState.pendingToolConfirmation,
+                                onResolveToolConfirmation = { decision ->
+                                    agentState.resolveToolConfirmation(decision)
                                 },
                                 onAction = { action ->
                                     when (action) {
@@ -903,66 +905,10 @@ fun AgentAppRoot(
     }
 
     val sceneBackdrop = currentGlassOverlayBackdrop()
-    // 工具确认：点外面空白不关（误触关掉会让卡片消失但 Runtime 仍在等），
-    // 收起只由 ToolConfirmationResolved 驱动，所以文案用 retained 保留到动画结束。
-    var retainedToolConfirmation by remember { mutableStateOf<PendingToolConfirmation?>(null) }
-    agentState.pendingToolConfirmation?.let { retainedToolConfirmation = it }
-    GlassDialog(
-        show = agentState.pendingToolConfirmation != null,
-        backdrop = sceneBackdrop,
-        title = stringResource(
-            R.string.ui_misc_tool_confirm_title,
-            retainedToolConfirmation?.toolName.orEmpty(),
-        ),
-        summary = retainedToolConfirmation?.summary,
-        onDismissRequest = {},
-        onDismissFinished = {
-            if (agentState.pendingToolConfirmation == null) retainedToolConfirmation = null
-        },
-    ) {
-        DialogActions(
-            confirmText = stringResource(R.string.ui_misc_tool_confirm_allow),
-            onCancel = { agentState.resolveToolConfirmation("denied") },
-            onConfirm = { agentState.resolveToolConfirmation("approved") },
-            cancelText = stringResource(R.string.ui_misc_tool_confirm_deny),
-            destructive = true,
-            actionsFirst = true,
-        )
-    }
+    // 工具确认与 ask_choice 的确认卡不再用模态弹窗：改为对话内容区底部的固定条
+    // （见 PendingConfirmBar）。卡片外不注册指针输入，所以挂着等待时对话照样能滑、能读清单。
 
-    // 选项卡片：用户点选或自己写一句。同样只由 ChoiceResolved 驱动收起。
-    var retainedChoice by remember { mutableStateOf<PendingChoice?>(null) }
-    agentState.pendingChoice?.let { retainedChoice = it }
-    if (retainedChoice != null && retainedChoice?.options.isNullOrEmpty()) {
-        GlassDialog(
-            show = agentState.pendingChoice != null,
-            backdrop = sceneBackdrop,
-            title = retainedChoice?.question.orEmpty(),
-            onDismissRequest = {},
-            onDismissFinished = {
-                if (agentState.pendingChoice == null) retainedChoice = null
-            },
-        ) {
-            Column {
-                DialogActions(
-                    confirmText = retainedChoice?.confirmLabel.orEmpty(),
-                    cancelText = retainedChoice?.cancelLabel.orEmpty(),
-                    destructive = retainedChoice?.destructive == true,
-                    actionsFirst = retainedChoice?.destructive == true,
-                    onCancel = {
-                        retainedChoice?.let { pending ->
-                            agentState.resolveChoice(pending, "cancel", "")
-                        }
-                    },
-                    onConfirm = {
-                        retainedChoice?.let { pending ->
-                            agentState.resolveChoice(pending, "confirm", "")
-                        }
-                    },
-                )
-            }
-        }
-    }
+    // 选项卡片（options 非空）仍在对话流里内嵌渲染；不带选项的 ask_choice 走底部固定条。
     var retainedNotice by remember { mutableStateOf<String?>(null) }
     characterStore.notice?.let { retainedNotice = it }
     GlassDialog(

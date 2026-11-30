@@ -92,7 +92,9 @@ import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.MessageEditUiState
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.state.PendingChoice
+import io.github.mangi.eta.ui.state.PendingToolConfirmation
 import io.github.mangi.eta.ui.components.ChoiceInlineCard
+import io.github.mangi.eta.ui.components.PendingConfirmBar
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
@@ -191,6 +193,8 @@ internal fun AgentChatBody(
     topInset: Dp = 0.dp,
     pendingChoice: PendingChoice? = null,
     onResolveChoice: (String, String) -> Unit = { _, _ -> },
+    pendingToolConfirmation: PendingToolConfirmation? = null,
+    onResolveToolConfirmation: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val visibleMessages = remember(messages, messageEdit?.targetMessageId, messageEdit?.preserveFollowingMessages) {
@@ -320,6 +324,8 @@ internal fun AgentChatBody(
             topInset = topInset,
             pendingChoice = pendingChoice,
             onResolveChoice = onResolveChoice,
+            pendingToolConfirmation = pendingToolConfirmation,
+            onResolveToolConfirmation = onResolveToolConfirmation,
             modifier = modifier,
         )
     }
@@ -383,6 +389,8 @@ private fun AgentChatScaffold(
     topInset: Dp,
     pendingChoice: PendingChoice? = null,
     onResolveChoice: (String, String) -> Unit = { _, _ -> },
+    pendingToolConfirmation: PendingToolConfirmation? = null,
+    onResolveToolConfirmation: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val chatBackdrop = rememberGlassBackdrop()
@@ -433,6 +441,9 @@ private fun AgentChatScaffold(
         },
     ) { innerPadding ->
         val bottomPadding = innerPadding.calculateBottomPadding()
+        // 确认条浮在内容底部时，给列表补一段留白，保证最后一条也能滚到卡片上方读全。
+        val confirmBarVisible =
+            pendingToolConfirmation != null || pendingChoice?.options?.isEmpty() == true
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -452,7 +463,7 @@ private fun AgentChatScaffold(
                     scrollState = scrollState,
                     isStreaming = isStreaming,
                     topInset = topInset,
-                    bottomInset = bottomPadding,
+                    bottomInset = bottomPadding + if (confirmBarVisible) 152.dp else 0.dp,
                     keepBottomAnchored = keepBottomAnchored,
                     onBottomAnchorChanged = onBottomAnchorChanged,
                     onSuggestionClick = onSuggestionClick,
@@ -476,6 +487,37 @@ private fun AgentChatScaffold(
                     onResolveChoice = onResolveChoice,
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
+            // 确认条浮在内容上方但不拦手势：卡片外没有指针输入，列表照样能滑、能读上面的清单。
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = bottomPadding + 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                pendingToolConfirmation?.let { pending ->
+                    PendingConfirmBar(
+                        title = stringResource(R.string.ui_misc_tool_confirm_title, pending.toolName),
+                        summary = pending.summary,
+                        confirmText = stringResource(R.string.ui_misc_tool_confirm_allow),
+                        cancelText = stringResource(R.string.ui_misc_tool_confirm_deny),
+                        destructive = true,
+                        onConfirm = { onResolveToolConfirmation("approved") },
+                        onCancel = { onResolveToolConfirmation("denied") },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+                pendingChoice?.takeIf { it.options.isEmpty() }?.let { pending ->
+                    PendingConfirmBar(
+                        title = pending.question,
+                        confirmText = pending.confirmLabel,
+                        cancelText = pending.cancelLabel,
+                        destructive = pending.destructive,
+                        onConfirm = { onResolveChoice("confirm", "") },
+                        onCancel = { onResolveChoice("cancel", "") },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             }
         }
     }
