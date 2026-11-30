@@ -95,7 +95,6 @@ import io.github.mangi.eta.ui.state.PendingChoice
 import io.github.mangi.eta.ui.state.PendingToolConfirmation
 import io.github.mangi.eta.ui.components.ChoiceInlineCard
 import io.github.mangi.eta.ui.components.PendingConfirmBar
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
@@ -395,10 +394,6 @@ private fun AgentChatScaffold(
     modifier: Modifier = Modifier,
 ) {
     val chatBackdrop = rememberGlassBackdrop()
-    // 确认条挂在 bottomBar 里，和输入框一样位于 content 区那个 captureGlassBackdrop 容器之外，
-    // 所以它采样 chatBackdrop 时不会把自己也录进去（容器内自采样会让 HWUI 渲染树递归爆栈）。
-    val confirmBarVisible =
-        pendingToolConfirmation != null || pendingChoice?.options?.isEmpty() == true
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -410,50 +405,39 @@ private fun AgentChatScaffold(
             bottom = 0.dp,
         ),
         bottomBar = {
-            Column {
-                if (confirmBarVisible) {
-                    ChatPendingConfirmSlot(
-                        pendingToolConfirmation = pendingToolConfirmation,
-                        onResolveToolConfirmation = onResolveToolConfirmation,
-                        pendingChoice = pendingChoice,
-                        onResolveChoice = onResolveChoice,
-                        backdrop = chatBackdrop,
-                    )
-                }
-                AgentChatBottomBar(
-                    input = input,
-                    imeAvoidanceEnabled = !isDrawerOpen,
-                    isCompacting = isCompacting,
-                    contextUsage = contextUsage,
-                    showContextUsage = hasMessages,
-                    isStreaming = isStreaming,
-                    reasoningEffort = reasoningEffort,
-                    availableReasoningEfforts = availableReasoningEfforts,
-                    pendingImages = pendingImages,
-                    pendingFileReferences = pendingFileReferences,
-                    queuedMessages = queuedMessages,
-                    inputSyncVersion = inputSyncVersion,
-                    focusInputOnSync = focusInputOnSync,
-                    messageEdit = messageEdit,
-                    glassBackdrop = chatBackdrop,
-                    onSubmit = onSubmit,
-                    onInterruptAndSubmit = onInterruptAndSubmit,
-                    onSteerQueuedMessage = onSteerQueuedMessage,
-                    onRecallQueuedMessage = onRecallQueuedMessage,
-                    onRemoveQueuedMessage = onRemoveQueuedMessage,
-                    onReasoningEffortChange = onReasoningEffortChange,
-                    onCompactContext = onCompactContext,
-                    canCompactContext = canCompactContext,
-                    onStop = onStop,
-                    onAttachImage = onAttachImage,
-                    onRemoveImage = onRemoveImage,
-                    onAttachFiles = onAttachFiles,
-                    onAttachFolder = onAttachFolder,
-                    onAttachFilePath = onAttachFilePath,
-                    onRemoveFileReference = onRemoveFileReference,
-                    onCancelMessageEdit = onCancelMessageEdit,
-                )
-            }
+            AgentChatBottomBar(
+                input = input,
+                imeAvoidanceEnabled = !isDrawerOpen,
+                isCompacting = isCompacting,
+                contextUsage = contextUsage,
+                showContextUsage = hasMessages,
+                isStreaming = isStreaming,
+                reasoningEffort = reasoningEffort,
+                availableReasoningEfforts = availableReasoningEfforts,
+                pendingImages = pendingImages,
+                pendingFileReferences = pendingFileReferences,
+                queuedMessages = queuedMessages,
+                inputSyncVersion = inputSyncVersion,
+                focusInputOnSync = focusInputOnSync,
+                messageEdit = messageEdit,
+                glassBackdrop = chatBackdrop,
+                onSubmit = onSubmit,
+                onInterruptAndSubmit = onInterruptAndSubmit,
+                onSteerQueuedMessage = onSteerQueuedMessage,
+                onRecallQueuedMessage = onRecallQueuedMessage,
+                onRemoveQueuedMessage = onRemoveQueuedMessage,
+                onReasoningEffortChange = onReasoningEffortChange,
+                onCompactContext = onCompactContext,
+                canCompactContext = canCompactContext,
+                onStop = onStop,
+                onAttachImage = onAttachImage,
+                onRemoveImage = onRemoveImage,
+                onAttachFiles = onAttachFiles,
+                onAttachFolder = onAttachFolder,
+                onAttachFilePath = onAttachFilePath,
+                onRemoveFileReference = onRemoveFileReference,
+                onCancelMessageEdit = onCancelMessageEdit,
+            )
         },
     ) { innerPadding ->
         val bottomPadding = innerPadding.calculateBottomPadding()
@@ -497,57 +481,12 @@ private fun AgentChatScaffold(
                     onLoadEarlierMessages = onLoadEarlierMessages,
                     onHistoryViewportChanged = onHistoryViewportChanged,
                     pendingChoice = pendingChoice,
+                    pendingToolConfirmation = pendingToolConfirmation,
+                    onResolveToolConfirmation = onResolveToolConfirmation,
                     onResolveChoice = onResolveChoice,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-        }
-    }
-}
-
-/**
- * 确认条槽位：挂在 Scaffold 的 bottomBar 里、输入框上方。
- *
- * 放这里而不是 content 区，是因为 content 区整体带 `captureGlassBackdrop`，
- * 在容器内部再采样同一个 Backdrop 会让 HWUI 的 RenderNode 递归展开直到爆栈。
- * 手势规则仍是「只有卡片自己吃触摸」，所以它上方的列表照常滚动。
- */
-@Composable
-private fun ChatPendingConfirmSlot(
-    pendingToolConfirmation: PendingToolConfirmation?,
-    onResolveToolConfirmation: (String) -> Unit,
-    pendingChoice: PendingChoice?,
-    onResolveChoice: (String, String) -> Unit,
-    backdrop: LayerBackdrop?,
-) {
-    Column(
-        modifier = Modifier.padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        pendingToolConfirmation?.let { pending ->
-            PendingConfirmBar(
-                title = stringResource(R.string.ui_misc_tool_confirm_title, pending.toolName),
-                summary = pending.summary,
-                confirmText = stringResource(R.string.ui_misc_tool_confirm_allow),
-                cancelText = stringResource(R.string.ui_misc_tool_confirm_deny),
-                destructive = true,
-                onConfirm = { onResolveToolConfirmation("approved") },
-                onCancel = { onResolveToolConfirmation("denied") },
-                backdrop = backdrop,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
-        pendingChoice?.takeIf { it.options.isEmpty() }?.let { pending ->
-            PendingConfirmBar(
-                title = pending.question,
-                confirmText = pending.confirmLabel,
-                cancelText = pending.cancelLabel,
-                destructive = pending.destructive,
-                onConfirm = { onResolveChoice("confirm", "") },
-                onCancel = { onResolveChoice("cancel", "") },
-                backdrop = backdrop,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
         }
     }
 }
@@ -581,6 +520,8 @@ internal fun AgentConversationMessages(
     onLoadEarlierMessages: () -> Unit = {},
     onHistoryViewportChanged: (Boolean) -> Unit = {},
     pendingChoice: PendingChoice? = null,
+    pendingToolConfirmation: PendingToolConfirmation? = null,
+    onResolveToolConfirmation: (String) -> Unit = {},
     onResolveChoice: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
@@ -937,6 +878,34 @@ internal fun AgentConversationMessages(
                                 modifier = itemModifier,
                             )
                         }
+                    }
+                }
+                pendingToolConfirmation?.let { pending ->
+                    item(key = "tool_confirm_inline_card") {
+                        PendingConfirmBar(
+                            title = stringResource(R.string.ui_misc_tool_confirm_title, pending.toolName),
+                            confirmText = stringResource(R.string.ui_misc_tool_confirm_allow),
+                            cancelText = stringResource(R.string.ui_misc_tool_confirm_deny),
+                            destructive = true,
+                            onConfirm = { onResolveToolConfirmation("approved") },
+                            onCancel = { onResolveToolConfirmation("denied") },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                pendingChoice?.takeIf { it.options.isEmpty() }?.let { pending ->
+                    item(key = "choice_confirm_inline_card") {
+                        PendingConfirmBar(
+                            title = pending.question,
+                            confirmText = pending.confirmLabel,
+                            cancelText = pending.cancelLabel,
+                            destructive = pending.destructive,
+                            allowCustom = true,
+                            onConfirm = { onResolveChoice("confirm", "") },
+                            onCancel = { onResolveChoice("cancel", "") },
+                            onCustom = { text -> onResolveChoice("custom", text) },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
                     }
                 }
                 pendingChoice?.takeIf { it.options.isNotEmpty() }?.let { pending ->

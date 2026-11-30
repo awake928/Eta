@@ -1,46 +1,54 @@
 package io.github.mangi.eta.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.R
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.glass.glassPanel
-import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassMaterials
-import top.yukonga.miuix.kmp.material.GlassShadows
-import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 贴在对话底部、浮在内容上方的确认条。
+ * 对话流里的确认卡：一句居中的提问 + 平分的一行动作按钮 + 可选逃逸口。
  *
- * 材质沿用 Eta 的玻璃体系（[glassPanel] + 页面 Backdrop），和弹窗、底部工具栏是同一套；
- * 与 GlassDialog 的唯一区别在手势：这里只有卡片自身接收触摸，卡片外的空白不注册指针输入，
- * 事件会落到底下的消息列表，所以卡片挂着的时候对话照样能滑动、能读上面的清单。
+ * 材质与选项卡（[ChoiceInlineCard]）同一套纯色卡片；流内的卡片不能采样背景，
+ * 采样容器嵌套会让 HWUI 渲染栈溢出。
  *
- * @param title 一句话说明，最多两行。
+ * @param title 一句话提问，居中，最多两行。
  * @param confirmText 动作按钮文案。
  * @param onConfirm 动作回调。
  * @param onCancel 取消回调。
- * @param modifier 根修饰符，由调用方决定底边距。
- * @param summary 命令摘要等次要信息，单行省略。
+ * @param modifier 根修饰符，由调用方决定外边距。
  * @param cancelText 取消按钮文案，为空时用默认「取消」。
  * @param destructive 破坏性动作：红色按钮并左置防误触。
- * @param backdrop 采样用的 Backdrop，传对话区的那个就能糊住底下的消息；为空时退回实心底色。
+ * @param allowCustom 是否显示逃逸口输入行。
+ * @param customPlaceholder 逃逸口占位文案。
+ * @param onCustom 逃逸口提交；内容原样回传，由调用方以 selected=custom 交回运行器。
  */
 @Composable
 internal fun PendingConfirmBar(
@@ -49,63 +57,141 @@ internal fun PendingConfirmBar(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
-    summary: String? = null,
     cancelText: String? = null,
     destructive: Boolean = false,
-    backdrop: LayerBackdrop? = null,
+    allowCustom: Boolean = false,
+    customPlaceholder: String = "补充说明…",
+    onCustom: (String) -> Unit = {},
 ) {
     val scheme = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    val isDark = scheme.background.luminance() < 0.5f
-    val shape = GlassShape(18.dp)
+    var customText by remember { mutableStateOf("") }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            // 卡片范围内的点击就地消费，不再穿透到下面的消息；空白区域没有指针输入，手势照常下沉。
-            .pointerInput(Unit) { detectTapGestures { } }
-            .glassPanel(
-                backdrop = backdrop,
-                shape = shape,
-                style = GlassDefaults.style(isDark),
-                material = GlassMaterials.puredThinGlass(isDark),
-                stroke = GlassEdgeStrokes.forTheme(
-                    isDark = isDark,
-                    light = GlassEdgeStrokes.SmallLight,
-                    dark = GlassEdgeStrokes.SmallDark,
-                ),
-                shadow = GlassShadows.Float,
-                shading = false,
-                fallback = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(scheme.surfaceContainer),
-            )
-            .padding(horizontal = 15.dp, vertical = 13.dp),
+            .squircleSurface(color = scheme.surfaceContainer, cornerRadius = 16.dp)
+            .padding(horizontal = 14.dp, vertical = 15.dp),
     ) {
         Text(
             text = title,
-            style = styles.body1,
+            style = styles.body1.copy(fontWeight = FontWeight.SemiBold),
             color = scheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
-        if (!summary.isNullOrBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = summary,
-                style = styles.footnote1,
-                color = scheme.onSurfaceSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Spacer(Modifier.height(13.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // 破坏性动作左置，防拇指误触
+            if (destructive) {
+                ConfirmActionButton(
+                    text = confirmText,
+                    onClick = onConfirm,
+                    destructive = true,
+                    modifier = Modifier.weight(1f),
+                )
+                ConfirmActionButton(
+                    text = cancelText ?: stringResource(R.string.action_cancel),
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                ConfirmActionButton(
+                    text = cancelText ?: stringResource(R.string.action_cancel),
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f),
+                )
+                ConfirmActionButton(
+                    text = confirmText,
+                    onClick = onConfirm,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
-        Spacer(Modifier.height(11.dp))
-        DialogActions(
-            confirmText = confirmText,
-            onCancel = onCancel,
-            onConfirm = onConfirm,
-            cancelText = cancelText,
-            destructive = destructive,
-            actionsFirst = destructive,
+        if (allowCustom) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = customText,
+                    onValueChange = { customText = it },
+                    singleLine = true,
+                    textStyle = styles.footnote1.copy(color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    modifier = Modifier
+                        .weight(1f)
+                        .squircleSurface(color = scheme.onSurface.copy(alpha = 0.06f), cornerRadius = 10.dp)
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    decorationBox = { innerTextField ->
+                        if (customText.isEmpty()) {
+                            Text(
+                                text = customPlaceholder,
+                                style = styles.footnote1,
+                                color = scheme.onSurfaceSecondary.copy(alpha = 0.6f),
+                            )
+                        }
+                        innerTextField()
+                    },
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "发送",
+                    style = styles.footnote1,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurfaceSecondary.copy(
+                        alpha = if (customText.isBlank()) 0.5f else 1f,
+                    ),
+                    modifier = Modifier
+                        .clickable(enabled = customText.isNotBlank(), role = Role.Button) {
+                            val text = customText.trim()
+                            if (text.isNotEmpty()) {
+                                customText = ""
+                                onCustom(text)
+                            }
+                        }
+                        .squircleSurface(color = scheme.onSurface.copy(alpha = 0.08f), cornerRadius = 10.dp)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 确认卡里的一个动作按钮：42dp 高、平分一行，破坏性动作用 error 配色。 */
+@Composable
+private fun ConfirmActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    destructive: Boolean = false,
+) {
+    val scheme = MiuixTheme.colorScheme
+    val background = if (destructive) {
+        scheme.error.copy(alpha = 0.16f)
+    } else {
+        scheme.onSurface.copy(alpha = 0.08f)
+    }
+    val content = if (destructive) scheme.error else scheme.onSurface
+    Box(
+        modifier = modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(background)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.button,
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

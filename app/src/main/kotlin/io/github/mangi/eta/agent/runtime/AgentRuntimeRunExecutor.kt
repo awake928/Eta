@@ -807,24 +807,9 @@ internal class AgentRuntimeRunExecutor(
                 text = answer.text,
             ),
         )
-        val payload = when {
-            answer.selected == CHOICE_CONFIRM ->
-                JSONObject().put("ok", true).put("selected", CHOICE_CONFIRM)
-            answer.selected == CHOICE_CANCEL ->
-                JSONObject()
-                    .put("ok", true)
-                    .put("selected", CHOICE_CANCEL)
-                    .put("message", "用户取消，不要重试")
-            answer.text.isNotBlank() ->
-                JSONObject().put("ok", true).put("kind", "message").put("text", answer.text)
-            else ->
-                JSONObject()
-                    .put("ok", false)
-                    .put("code", "CHOICE_TIMEOUT")
-                    .put("message", "用户没有回答，本步结束，不要重试")
-        }
-        return AgentModelClient.ToolResult(payload.toString())
+        return AgentModelClient.ToolResult(choiceAnswerPayload(answer, ChoiceCardKind.CONFIRM))
     }
+
 
     /** choose：把一组互斥方案交给界面竖排渲染，等用户点选或自己写一句。 */
     private fun choose(
@@ -880,35 +865,7 @@ internal class AgentRuntimeRunExecutor(
                 text = answer.text,
             ),
         )
-        val payload = when {
-            // 逃逸口优先：用户自己写的那句话就是完整回答，selected 只是来源标记。
-            // UI 走逃逸口时回传 selected = "custom"，若先判 selected 非空就会把 text 吞掉。
-            answer.text.isNotBlank() ->
-                JSONObject()
-                    .put("ok", true)
-                    .put("kind", "message")
-                    .put("text", answer.text)
-                    .put("selected", answer.selected.ifBlank { CHOICE_CUSTOM })
-            answer.selected == CHOICE_CANCEL ->
-                JSONObject()
-                    .put("ok", true)
-                    .put("selected", CHOICE_CANCEL)
-                    .put("message", "用户取消，不要重试")
-            answer.selected == CHOICE_CUSTOM ->
-                // 只点进逃逸口但没写内容：明说没有可用回答，不能当成选中了某个方案。
-                JSONObject()
-                    .put("ok", false)
-                    .put("code", "NO_ANSWER")
-                    .put("message", "用户点了自定义但没输入内容，本步没有可用回答")
-            answer.selected.isNotBlank() && answer.selected != CHOICE_CONFIRM ->
-                JSONObject().put("ok", true).put("selected", answer.selected)
-            else ->
-                JSONObject()
-                    .put("ok", false)
-                    .put("code", "CHOICE_TIMEOUT")
-                    .put("message", "用户没有回答，本步结束，不要重试")
-        }
-        return AgentModelClient.ToolResult(payload.toString())
+        return AgentModelClient.ToolResult(choiceAnswerPayload(answer, ChoiceCardKind.OPTIONS))
     }
 
     companion object {
@@ -924,6 +881,48 @@ internal class AgentRuntimeRunExecutor(
 
         /** 走逃逸口时 selected 用的标记；真正的回答在 text 里，UI 侧（ChoiceInlineCard）发的是同一字面量。 */
         internal const val CHOICE_CUSTOM = "custom"
+
+        /** 卡片类型：确认卡只有批准/拒绝，选项卡回传用户点中的选项 label。 */
+        internal enum class ChoiceCardKind { CONFIRM, OPTIONS }
+
+        /**
+         * 两张卡（ask_choice / choose）共用的回传组装，顺序固定：
+         * 逃逸口 > 取消 > 自定义但没内容 > 确认（仅确认卡）> 选项/标记 > 超时。
+         *
+         * 逃逸口永远排第一：只要 text 非空，用户原文就一定出现在模型看到的 text 字段里，
+         * 不会被任何 selected 取值抢先吃掉。kind 只影响「选中了什么」的语义，不影响文字通路。
+         * UI 侧以 selected = [CHOICE_CUSTOM]、text = 原文回传。
+         */
+        internal fun choiceAnswerPayload(answer: ChoiceAnswer, kind: ChoiceCardKind): String {
+            val payload = when {
+                answer.text.isNotBlank() ->
+                    JSONObject()
+                        .put("ok", true)
+                        .put("kind", "message")
+                        .put("text", answer.text)
+                        .put("selected", answer.selected.ifBlank { CHOICE_CUSTOM })
+                answer.selected == CHOICE_CANCEL ->
+                    JSONObject()
+                        .put("ok", true)
+                        .put("selected", CHOICE_CANCEL)
+                        .put("message", "用户取消，不要重试")
+                answer.selected == CHOICE_CUSTOM ->
+                    JSONObject()
+                        .put("ok", false)
+                        .put("code", "NO_ANSWER")
+                        .put("message", "用户点了自定义但没输入内容，本步没有可用回答")
+                answer.selected == CHOICE_CONFIRM && kind == ChoiceCardKind.CONFIRM ->
+                    JSONObject().put("ok", true).put("selected", CHOICE_CONFIRM)
+                answer.selected.isNotBlank() ->
+                    JSONObject().put("ok", true).put("selected", answer.selected)
+                else ->
+                    JSONObject()
+                        .put("ok", false)
+                        .put("code", "CHOICE_TIMEOUT")
+                        .put("message", "用户没有回答，本步结束，不要重试")
+            }
+            return payload.toString()
+        }
 
         /** 走终端的三个工具，命令内容需要扫描。 */
         internal val TerminalCommandTools = setOf("terminal", "terminal_job", "terminal_daemon")
