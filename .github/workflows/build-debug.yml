@@ -1,4 +1,4 @@
-name: 自建 APK（Debug + Release）
+name: 自建 APK（Release）
 
 on:
   workflow_dispatch:
@@ -12,16 +12,6 @@ on:
         type: boolean
         required: false
         default: true
-      build_debug:
-        description: "构建 Debug APK（默认关闭）"
-        type: boolean
-        required: false
-        default: false
-      build_release:
-        description: "构建 Release APK（自签名 + R8）"
-        type: boolean
-        required: false
-        default: true
 
 permissions:
   contents: write
@@ -31,89 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-debug:
-    name: 构建 Debug APK
-    if: inputs.build_debug
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - name: 恢复增量构建缓存
-        uses: actions/cache@v4
-        with:
-          path: |
-            app/build
-            app/.gradle
-            .gradle
-          key: eta-build-${{ runner.os }}-debug-${{ hashFiles('app/src/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle/**') }}
-          restore-keys: |
-            eta-build-${{ runner.os }}-debug-
-
-      - name: 配置构建环境
-        uses: ./.github/actions/setup-build
-
-      - name: 构建 Debug
-        env:
-          META: ${{ inputs.build_metadata }}
-        run: |
-          set -o pipefail
-          metadata_arg=()
-          if [[ -n "$META" ]]; then
-            metadata_arg=("-Peta.buildMetadata=$META")
-          fi
-          # 缓存里可能带着上一轮的 APK，留着会让「整理 APK」数出两个
-          rm -rf app/build/outputs
-          start=$(date +%s)
-          ./gradlew --no-daemon --no-configuration-cache --build-cache "${metadata_arg[@]}" :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/build-debug.log"
-          elapsed=$(( $(date +%s) - start ))
-          cached=$(grep -c 'FROM-CACHE' "$RUNNER_TEMP/build-debug.log" || true)
-          du -sh app/build app/.gradle 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY" || true
-          echo "debug 构建耗时 ${elapsed}s，FROM-CACHE ${cached} 个任务" | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: 整理 APK
-        id: apk
-        run: |
-          shopt -s nullglob
-          apks=(app/build/outputs/apk/debug/*.apk)
-          if [[ ${#apks[@]} -ne 1 ]]; then
-            echo "::error::Debug APK 数量异常（${#apks[@]}）。"
-            exit 1
-          fi
-          out="$RUNNER_TEMP/Eta-custom-debug.apk"
-          cp "${apks[0]}" "$out"
-          ls -lh "$out"
-          echo "path=$out" >> "$GITHUB_OUTPUT"
-
-      - name: 上传构建产物
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: eta-debug-apk
-          path: ${{ steps.apk.outputs.path }}
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: 发布到 Release
-        if: ${{ inputs.publish_release }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          APK_PATH: ${{ steps.apk.outputs.path }}
-        run: |
-          tag="custom-debug"
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
-                 --title "自建 Debug 构建" \
-                 --notes "debug 签名、未混淆。安装前需卸载官方 Eta。"
-          gh release upload "$tag" "$APK_PATH" --repo "$GITHUB_REPOSITORY" --clobber
-
   build-release:
     name: 构建 Release APK（自签名 + R8）
-    if: inputs.build_release
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
