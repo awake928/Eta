@@ -54,6 +54,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -264,7 +265,9 @@ private fun AssistantInputBar(
             .heightIn(min = 56.dp)
             .assistantCapsule(
                 surfaceColor = inputBackground,
-                strokeColor = colors.chipStroke,
+                strokeColor = if (colors.inputStrokeTop.alpha > 0f) colors.inputStrokeTop else colors.chipStroke,
+                strokeColorBottom = colors.inputStrokeBottom,
+                strokeWidth = 0.75.dp,
                 dark = colors.dark,
                 elevation = AssistantCapsuleElevation.Composer,
                 highlightProgress = highlightProgress,
@@ -335,6 +338,7 @@ private fun AssistantInputBar(
             containerColor = trailingContainerColor,
             iconTint = trailingIconTint,
             accentColor = colors.accent,
+            dark = colors.dark,
             holdingSpeech = speech.holdToTalk,
             speechLevel = speechLevel,
             enabled = trailingEnabled,
@@ -358,6 +362,7 @@ private fun AssistantTrailingButton(
     containerColor: Color,
     iconTint: Color,
     accentColor: Color,
+    dark: Boolean,
     holdingSpeech: Boolean,
     speechLevel: () -> Float,
     enabled: Boolean,
@@ -394,6 +399,26 @@ private fun AssistantTrailingButton(
             }
             .clip(CircleShape)
             .background(containerColor, CircleShape)
+            // 键盘按键那种"凸起"感：顶部镜面 + 上亮下暗的内描边，比纯色圆更立体。
+            .drawBehind {
+                val radius = size.minDimension / 2f
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (dark) 0.06f else 0.16f),
+                        0.55f to Color.Transparent,
+                    ),
+                    radius = radius,
+                )
+                val keyStroke = 0.75.dp.toPx()
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (dark) 0.22f else 0.32f),
+                        1f to Color.White.copy(alpha = if (dark) 0.06f else 0.08f),
+                    ),
+                    radius = radius - keyStroke / 2f,
+                    style = Stroke(width = keyStroke),
+                )
+            }
             // 手势检测不产生无障碍动作；读屏用户只需要点击语义，按住说话依赖触摸时长不适合读屏。
             .semantics(mergeDescendants = true) {
                 this.contentDescription = contentDescription

@@ -87,6 +87,12 @@ internal data class EtaVoicePanelColors(
     val tertiary: Color,
     val panelSpecular: Color,
     val chipStroke: Color,
+    /** 输入框描边上下两端颜色：键盘按键是上亮下暗，输入框跟同一套语言。 */
+    val inputStrokeTop: Color = Color.Unspecified,
+    val inputStrokeBottom: Color = Color.Unspecified,
+    /** 输入框描边上下两端颜色：键盘按键是上亮下暗，输入框跟着走同一套。 */
+    val inputStrokeTop: Color = Color.Unspecified,
+    val inputStrokeBottom: Color = Color.Unspecified,
     val idleScrim: Color,
     val sheetScrim: Color,
     val voiceBottomCushion: Color,
@@ -113,9 +119,9 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 // 回复面板底色保持完全不透明，确保向下连续覆盖导航栏区域时不透出桌面残影。
                 // 面板压到 #212123，保持完全不透明，负责盖住导航栏与底下内容。
                 content = Color(0xFF212123),
-                // 输入框留在面板内部，透出来的只是面板同色系底色，可以放心降低不透明度。
-                input = composerSurface.copy(alpha = 0.72f),
-                focusedInput = composerSurfaceHigh.copy(alpha = 0.80f),
+                // 输入框留在面板内部，透出来的只是面板同色系底色；0.80 起才压得住亮页面透出的正文。
+                input = composerSurface.copy(alpha = 0.80f),
+                focusedInput = composerSurfaceHigh.copy(alpha = 0.84f),
                 chipBackground = composerSurface,
                 controlSurface = Color(0x1CFFFFFF),
                 inputPrimary = Color(0xF2FFFFFF),
@@ -124,6 +130,8 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 tertiary = Color(0x36FFFFFF),
                 panelSpecular = Color(0x29FFFFFF),
                 chipStroke = Color(0x1EFFFFFF),
+                inputStrokeTop = Color(0x24FFFFFF),
+                inputStrokeBottom = Color(0x0FFFFFFF),
                 idleScrim = Color(0x18000000),
                 sheetScrim = Color(0x59000000),
                 voiceBottomCushion = Color(0xBA060810),
@@ -147,6 +155,8 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 tertiary = Color(0x2411141A),
                 panelSpecular = Color(0xEBFFFFFF),
                 chipStroke = Color(0x12000000),
+                inputStrokeTop = Color(0x1A000000),
+                inputStrokeBottom = Color(0x0A000000),
                 idleScrim = Color(0x0A000000),
                 sheetScrim = Color(0x30000000),
                 // 语音态底部以渐进暗调柔化桌面 Dock 高饱和图标，让底部流光与悬浮胶囊干净浮现。
@@ -432,12 +442,14 @@ internal fun Modifier.assistantCapsule(
     interactionSource: MutableInteractionSource? = null,
     pressMotion: AssistantPressMotion? = null,
     shape: Shape = CircleShape,
+    strokeWidth: Dp = 0.75.dp,
+    strokeColorBottom: Color = Color.Unspecified,
 ): Modifier {
     val shadow = when (elevation) {
         AssistantCapsuleElevation.Composer -> Shadow(
-            radius = if (dark) 12.dp else 20.dp,
+            radius = 10.dp,
             color = Color.Black,
-            alpha = if (dark) 0.36f else 0.13f,
+            alpha = 0.08f,
         )
         AssistantCapsuleElevation.Chip -> Shadow(
             radius = if (dark) 8.dp else 14.dp,
@@ -467,7 +479,17 @@ internal fun Modifier.assistantCapsule(
             val outline = shape.createOutline(size, layoutDirection, this)
             drawOutline(outline, surfaceColor)
             if (strokeColor.alpha > 0f) {
-                drawOutline(outline, strokeColor, style = Stroke(width = 0.75.dp.toPx()))
+                val stroke = Stroke(width = strokeWidth.toPx())
+                if (strokeColorBottom.alpha > 0f) {
+                    // 上亮下暗：和键盘按键同一套受光方向。
+                    drawOutline(
+                        outline,
+                        Brush.verticalGradient(listOf(strokeColor, strokeColorBottom)),
+                        style = stroke,
+                    )
+                } else {
+                    drawOutline(outline, strokeColor, style = stroke)
+                }
             }
             if (highlightProgress > 0.01f && highlightColor != Color.Unspecified) {
                 drawOutline(
