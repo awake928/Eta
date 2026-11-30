@@ -25,7 +25,7 @@ runs:
         path: |
           ~/.gradle/caches
           ~/.gradle/wrapper
-        key: gradle-deps-${{ runner.os }}-${{ hashFiles('**/gradle-wrapper.properties', '**/gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.gradle') }}
+        key: gradle-deps-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'gradle/gradle-daemon-jvm.properties', 'build.gradle.kts', 'settings.gradle.kts', 'app/build.gradle.kts') }}
         restore-keys: |
           gradle-deps-${{ runner.os }}-
 
