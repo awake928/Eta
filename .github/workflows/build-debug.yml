@@ -12,6 +12,16 @@ on:
         type: boolean
         required: false
         default: true
+      build_debug:
+        description: "构建 Debug APK（默认关闭）"
+        type: boolean
+        required: false
+        default: false
+      build_release:
+        description: "构建 Release APK（自签名 + R8）"
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: write
@@ -23,6 +33,7 @@ concurrency:
 jobs:
   build-debug:
     name: 构建 Debug APK
+    if: inputs.build_debug
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -102,6 +113,7 @@ jobs:
 
   build-release:
     name: 构建 Release APK（自签名 + R8）
+    if: inputs.build_release
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
