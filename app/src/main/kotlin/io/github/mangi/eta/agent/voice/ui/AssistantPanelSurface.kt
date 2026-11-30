@@ -98,7 +98,12 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
     val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val accent = MiuixTheme.colorScheme.primary
     val destructive = MiuixTheme.colorScheme.error
-    return remember(dark, accent, destructive) {
+    // 助理浮层的面板与输入栏直接取本体对话页的同一套主题色，
+    // 避免浮层自成一套色板、与本体会话页对不上。
+    val pageBackground = MiuixTheme.colorScheme.background
+    val composerSurface = MiuixTheme.colorScheme.surfaceContainer
+    val composerSurfaceHigh = MiuixTheme.colorScheme.surfaceContainerHigh
+    return remember(dark, accent, destructive, pageBackground, composerSurface, composerSurfaceHigh) {
         if (dark) {
             EtaVoicePanelColors(
                 dark = true,
@@ -106,10 +111,10 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 onAccent = Color.White,
                 error = destructive,
                 // 回复面板底色保持完全不透明，确保向下连续覆盖导航栏区域时不透出桌面残影。
-                content = Color(0xFF17191E),
-                input = Color(0xF023262E),
-                focusedInput = Color(0xFA2B2F39),
-                chipBackground = Color(0xEB22252D),
+                content = pageBackground,
+                input = composerSurface,
+                focusedInput = composerSurfaceHigh,
+                chipBackground = composerSurface,
                 controlSurface = Color(0x1CFFFFFF),
                 inputPrimary = Color(0xF2FFFFFF),
                 inputSecondary = Color(0xB8FFFFFF),
@@ -128,11 +133,11 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 accent = accent,
                 onAccent = Color.White,
                 error = destructive,
-                content = Color(0xFFF7F8FA),
+                content = pageBackground,
                 // 柔和瓷白略带通透感，配合逆裁剪阴影在深色壁纸上不过曝、浅色背景上层次分明。
-                input = Color(0xF2FAFAFC),
-                focusedInput = Color(0xFCFFFFFF),
-                chipBackground = Color(0xEEFAFAFC),
+                input = composerSurface,
+                focusedInput = composerSurfaceHigh,
+                chipBackground = composerSurface,
                 controlSurface = Color(0x0F11141A),
                 inputPrimary = Color(0xEB11141A),
                 inputSecondary = Color(0xA611141A),
@@ -424,6 +429,7 @@ internal fun Modifier.assistantCapsule(
     interactive: Boolean = false,
     interactionSource: MutableInteractionSource? = null,
     pressMotion: AssistantPressMotion? = null,
+    shape: Shape = CircleShape,
 ): Modifier {
     val shadow = when (elevation) {
         AssistantCapsuleElevation.Composer -> Shadow(
@@ -444,8 +450,8 @@ internal fun Modifier.assistantCapsule(
         Modifier
     }
     val shadowContext = LocalGraphicsContext.current.shadowContext
-    val shadowPainter = remember(shadowContext, shadow) {
-        shadow?.let { shadowContext.createDropShadowPainter(CircleShape, it) }
+    val shadowPainter = remember(shadowContext, shadow, shape) {
+        shadow?.let { shadowContext.createDropShadowPainter(shape, it) }
     }
     return this
         .then(if (pressMotion == null) Modifier else Modifier.graphicsLayer {
@@ -456,7 +462,7 @@ internal fun Modifier.assistantCapsule(
             if (shadowPainter != null && drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
                 with(shadowPainter) { draw(size) }
             }
-            val outline = CircleShape.createOutline(size, layoutDirection, this)
+            val outline = shape.createOutline(size, layoutDirection, this)
             drawOutline(outline, surfaceColor)
             if (strokeColor.alpha > 0f) {
                 drawOutline(outline, strokeColor, style = Stroke(width = 0.75.dp.toPx()))
@@ -469,7 +475,7 @@ internal fun Modifier.assistantCapsule(
                 )
             }
         }
-        .clip(CircleShape)
+        .clip(shape)
         .then(feedback)
 }
 

@@ -262,11 +262,6 @@ internal fun EtaVoicePanel(
                 ),
         )
 
-        EtaAssistantEdgeGlow(
-            active = (speech.active || !entranceComplete) && !exitRequested,
-            onEntranceFinished = onEntranceFinished,
-            level = speechLevel,
-        )
         EtaAssistantWave(
             active = (speech.active || !entranceComplete) && !exitRequested,
             level = speechLevel,
@@ -687,8 +682,14 @@ private fun BoxScope.AssistantPanel(
                     colors = colors,
                     handoffReady = handoffReady,
                     handoffProgress = handoffPullProgress,
+                    onClick = { triggerHandoff() },
                     modifier = Modifier
                         .onGloballyPositioned { handleCoords = it }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { triggerHandoff() },
+                        )
                         .pointerInput(Unit) {
                             handleRootVerticalDrag(
                                 getCoords = { handleCoords },
@@ -737,11 +738,6 @@ private fun BoxScope.AssistantPanel(
                 }
             }
         }
-        EtaAssistantSuggestions(
-            onSuggestionClick = onSuggestionClick,
-            colors = colors,
-            visible = !hasMessages && !speech.hasFeedback,
-        )
         AssistantComposer(
             state = state,
             input = input,
@@ -869,6 +865,7 @@ private fun DragHandle(
     colors: EtaVoicePanelColors,
     handoffReady: Boolean,
     handoffProgress: Float,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 把手是接管的唯一入口：拉到阈值时变宽并染成主色，配合微文案与触觉反馈提示松手进入本体。

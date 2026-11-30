@@ -275,6 +275,9 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             return
         }
         entryShownUptimeMs = SystemClock.uptimeMillis()
+        // 入场不再等唤醒光带跑完（0.42s 交接点），窗口一挂载就算入场完成，
+        // 面板动画与键盘请求随即启动。
+        entryEntranceComplete = true
         presentEntryInput()
     }
 

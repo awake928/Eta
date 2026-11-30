@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -202,8 +203,10 @@ private fun AssistantInputBar(
         animationSpec = tween(190, easing = LinearOutSlowInEasing),
         label = "assistant_input_background",
     )
+    // 输入框获得焦点时不再画 accent 描边（真机上一圈蓝边很廉价），
+    // 只在按住说话时用 accent 描边提示录音态。
     val highlightProgress by animateFloatAsState(
-        targetValue = if (inputHighlighted) 1f else 0f,
+        targetValue = if (speech.holdToTalk) 1f else 0f,
         animationSpec = tween(210, easing = FastOutSlowInEasing),
         label = "assistant_input_highlight",
     )
@@ -254,7 +257,7 @@ private fun AssistantInputBar(
 
     Row(
         modifier = modifier
-            .heightIn(min = 50.dp)
+            .heightIn(min = 56.dp)
             .assistantCapsule(
                 surfaceColor = inputBackground,
                 strokeColor = colors.chipStroke,
@@ -263,6 +266,8 @@ private fun AssistantInputBar(
                 highlightProgress = highlightProgress,
                 highlightColor = colors.accent.copy(alpha = if (colors.dark) 0.44f else 0.30f),
                 interactive = true,
+                // 与本体对话页输入栏同形：24dp 圆角矩形，不再用整圆胶囊。
+                shape = RoundedCornerShape(24.dp),
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -294,15 +299,14 @@ private fun AssistantInputBar(
             onKeyboardAction = { if (canSubmit) onSubmit() },
             decorator = { innerTextField ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (input.text.isEmpty()) {
+                    if (input.text.isEmpty() && speech.holdToTalk) {
+                        // 空态不再显示占位文案，仅在按住说话时提示松手发送。
                         Text(
-                            text = stringResource(
-                                if (speech.holdToTalk) R.string.voice_release_to_send else R.string.voice_input_hint,
-                            ),
+                            text = stringResource(R.string.voice_release_to_send),
                             color = hintColor,
                             fontSize = 15.5.sp,
                             lineHeight = 22.sp,
-                            fontWeight = if (speech.holdToTalk) FontWeight.Medium else FontWeight.Normal,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
