@@ -111,11 +111,11 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 onAccent = Color.White,
                 error = destructive,
                 // 回复面板底色保持完全不透明，确保向下连续覆盖导航栏区域时不透出桌面残影。
-                // 面板压在 #1D1D1F：比键盘缝的纯黑浅一档，但比输入框暗，保证输入框仍是“一块键”。
-                content = Color(0xFF1D1D1F),
-                // 输入框 #27272A @85%，透出面板同色系底色，叠出来接近键盘按键而不抢眼。
-                input = Color(0xFF27272A).copy(alpha = 0.85f),
-                focusedInput = Color(0xFF2F2F33).copy(alpha = 0.90f),
+                // 面板压到 #212123，保持完全不透明，负责盖住导航栏与底下内容。
+                content = Color(0xFF212123),
+                // 输入框留在面板内部，透出来的只是面板同色系底色，可以放心降低不透明度。
+                input = composerSurface.copy(alpha = 0.72f),
+                focusedInput = composerSurfaceHigh.copy(alpha = 0.80f),
                 chipBackground = composerSurface,
                 controlSurface = Color(0x1CFFFFFF),
                 inputPrimary = Color(0xF2FFFFFF),
@@ -123,7 +123,7 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 inputTertiary = Color(0x5CFFFFFF),
                 tertiary = Color(0x36FFFFFF),
                 panelSpecular = Color(0x29FFFFFF),
-                chipStroke = Color(0x1AFFFFFF),
+                chipStroke = Color(0x1EFFFFFF),
                 idleScrim = Color(0x18000000),
                 sheetScrim = Color(0x59000000),
                 voiceBottomCushion = Color(0xBA060810),

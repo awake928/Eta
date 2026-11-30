@@ -277,7 +277,7 @@ private fun AssistantInputBar(
             .background(
                 brush = Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0f to Color.White.copy(alpha = if (colors.dark) 0.03f else 0.62f),
+                        0f to Color.White.copy(alpha = if (colors.dark) 0.05f else 0.62f),
                         0.5f to Color.Transparent,
                     ),
                 ),
