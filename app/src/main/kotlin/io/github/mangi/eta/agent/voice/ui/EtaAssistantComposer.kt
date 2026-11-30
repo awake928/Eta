@@ -47,6 +47,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -210,6 +211,7 @@ private fun AssistantInputBar(
         animationSpec = tween(210, easing = FastOutSlowInEasing),
         label = "assistant_input_highlight",
     )
+    val composerShape = remember { RoundedCornerShape(24.dp) }
     val contentColor = colors.inputPrimary
     val hintColor = if (speech.holdToTalk) colors.accent else colors.inputTertiary
     val glyphKind = when {
@@ -267,7 +269,17 @@ private fun AssistantInputBar(
                 highlightColor = colors.accent.copy(alpha = if (colors.dark) 0.44f else 0.30f),
                 interactive = true,
                 // 与本体对话页输入栏同形：24dp 圆角矩形，不再用整圆胶囊。
-                shape = RoundedCornerShape(24.dp),
+                shape = composerShape,
+            )
+            // 顶部一道极淡的高光，补上面板纯黑时缺少的玻璃层次。
+            .background(
+                brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to Color.White.copy(alpha = if (colors.dark) 0.07f else 0.62f),
+                        0.5f to Color.Transparent,
+                    ),
+                ),
+                shape = composerShape,
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

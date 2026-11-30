@@ -110,7 +110,11 @@ class MainActivity : ComponentActivity() {
                             launchRequests = launchRequests.copy(assistantConversationKey = null)
                             intent?.action = null
                             if (opened) {
-                                EtaAssistantOverlayService.notifyHandoffReady(this@MainActivity)
+                                // 等主界面的首帧真正绘制出来再让浮层退出，
+                                // 否则浮层一撤就会先露出桌面 1~2 帧。
+                                window.decorView.postOnAnimation {
+                                    EtaAssistantOverlayService.notifyHandoffReady(this@MainActivity)
+                                }
                             }
                         },
                     )

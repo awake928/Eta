@@ -902,7 +902,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         private const val EXTRA_SCREEN_CONTEXT_ID = "assistant_screen_context_id"
         private const val ACTION_HANDOFF_READY = "io.github.mangi.eta.agent.voice.HANDOFF_READY"
         private const val HANDOFF_TIMEOUT_MS = 5_000L
-        private const val HANDOFF_EXIT_DURATION_MS = 220L
+        // 交接退出留出更宽的余量，等主界面首帧落屏后再撤浮层。
+        private const val HANDOFF_EXIT_DURATION_MS = 340L
         private const val HANDOFF_REQUEST_CODE = 0x455441
         private const val LEGACY_STOPPED_ERROR = "已停止"
         private const val SYNTHETIC_STOPPED = "eta_status:stopped"
