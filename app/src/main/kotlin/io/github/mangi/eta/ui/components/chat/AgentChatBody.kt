@@ -508,6 +508,7 @@ private fun AgentChatScaffold(
                             destructive = true,
                             onConfirm = { onResolveToolConfirmation("approved") },
                             onCancel = { onResolveToolConfirmation("denied") },
+                            backdrop = chatBackdrop,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
@@ -519,6 +520,7 @@ private fun AgentChatScaffold(
                             destructive = pending.destructive,
                             onConfirm = { onResolveChoice("confirm", "") },
                             onCancel = { onResolveChoice("cancel", "") },
+                            backdrop = chatBackdrop,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
