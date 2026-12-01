@@ -338,7 +338,6 @@ private fun AssistantInputBar(
             containerColor = trailingContainerColor,
             iconTint = trailingIconTint,
             accentColor = colors.accent,
-            dark = colors.dark,
             holdingSpeech = speech.holdToTalk,
             speechLevel = speechLevel,
             enabled = trailingEnabled,
@@ -362,7 +361,6 @@ private fun AssistantTrailingButton(
     containerColor: Color,
     iconTint: Color,
     accentColor: Color,
-    dark: Boolean,
     holdingSpeech: Boolean,
     speechLevel: () -> Float,
     enabled: Boolean,
@@ -399,21 +397,21 @@ private fun AssistantTrailingButton(
             }
             .clip(CircleShape)
             .background(containerColor, CircleShape)
-            // 键盘按键那种"凸起"感：顶部镜面 + 上亮下暗的内描边，比纯色圆更立体。
+            // 键盘按键那种"凸起"感：顶部镜面 + 上亮下暗的内描边。两个主题共用同一套数值。
             .drawBehind {
                 val radius = size.minDimension / 2f
                 drawCircle(
-                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (dark) 0.06f else 0.16f),
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.06f),
                         0.55f to Color.Transparent,
                     ),
                     radius = radius,
                 )
                 val keyStroke = 0.75.dp.toPx()
                 drawCircle(
-                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (dark) 0.22f else 0.32f),
-                        1f to Color.White.copy(alpha = if (dark) 0.06f else 0.08f),
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.22f),
+                        1f to Color.White.copy(alpha = 0.06f),
                     ),
                     radius = radius - keyStroke / 2f,
                     style = Stroke(width = keyStroke),
