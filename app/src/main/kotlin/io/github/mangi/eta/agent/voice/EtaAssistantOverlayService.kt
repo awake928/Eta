@@ -446,6 +446,11 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             title = "EtaAssistantOverlay"
+            // 实验：向系统申请跨窗口背景模糊，看合成器是否接受 OVERLAY 窗口的 blur 请求。
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                blurBehindRadius = (resources.displayMetrics.density * BLUR_PROBE_RADIUS_DP).toInt()
+            }
         }
         runCatching { wm.addView(view, params) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("eta_assistant_overlay_add_failed") {
@@ -456,6 +461,12 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         windowManager = wm
         windowView = view
         windowParams = params
+        AndroidAgentLogger.warnThrottled("eta_overlay_blur_probe") {
+            "overlay blur probe: sdk=${Build.VERSION.SDK_INT} " +
+                "blurBehindRadius=${params.blurBehindRadius} " +
+                "flagBlurBehind=${(params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0} " +
+                "hwAccel=${view.isHardwareAccelerated}"
+        }
         registerSystemBackCallback(view)
         view.requestFocus()
     }
@@ -902,6 +913,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         private const val EXTRA_SCREEN_CONTEXT_ID = "assistant_screen_context_id"
         private const val ACTION_HANDOFF_READY = "io.github.mangi.eta.agent.voice.HANDOFF_READY"
         private const val HANDOFF_TIMEOUT_MS = 5_000L
+        // 探针：向系统申请的跨窗口模糊半径（dp）。真机验证 ColorOS 是否放行 OVERLAY 窗口。
+        private const val BLUR_PROBE_RADIUS_DP = 60f
         // 交接退出留出更宽的余量，等主界面首帧落屏后再撤浮层。
         private const val HANDOFF_EXIT_DURATION_MS = 340L
         private const val HANDOFF_REQUEST_CODE = 0x455441

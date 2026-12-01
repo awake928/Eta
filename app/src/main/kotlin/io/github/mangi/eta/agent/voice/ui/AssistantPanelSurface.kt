@@ -114,8 +114,8 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 onAccent = Color.White,
                 error = destructive,
                 // 回复面板底色保持完全不透明，确保向下连续覆盖导航栏区域时不透出桌面残影。
-                // 面板压到 #212123，保持完全不透明，负责盖住导航栏与底下内容。
-                content = Color(0xFF212123),
+                // 面板压到 #212123；探针期间留一成透光，方便肉眼确认系统 blur 是否生效。
+                content = Color(0xCC212123),
                 // 输入框留在面板内部，透出来的只是面板同色系底色；0.84 起才压得住亮页面透出的正文。
                 input = composerSurface.copy(alpha = 0.84f),
                 focusedInput = composerSurfaceHigh.copy(alpha = 0.88f),
