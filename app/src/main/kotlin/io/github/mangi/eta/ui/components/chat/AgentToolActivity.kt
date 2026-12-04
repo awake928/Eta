@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -50,6 +49,7 @@ import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.ui.components.BackAwareSelectionContainer
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import kotlinx.coroutines.Dispatchers
@@ -370,7 +370,7 @@ private fun ToolActivityDetail(
         }
         val result = message.resultSummary?.takeIf(String::isNotBlank)
         if (result != null) {
-            SelectionContainer {
+            BackAwareSelectionContainer {
                 Text(
                     text = result,
                     style = if (message.isTerminalTool()) {
@@ -610,7 +610,7 @@ private fun ToolCommandBlock(
                 .height(0.5.dp)
                 .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.45f)),
         )
-        SelectionContainer {
+        BackAwareSelectionContainer {
             Text(
                 text = command,
                 style = MiuixTheme.textStyles.footnote2.copy(fontFamily = EtaMonospace),

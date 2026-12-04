@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
@@ -94,6 +93,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.eta.agent.overlay.toolDisplayName
+import io.github.mangi.eta.ui.components.BackAwareSelectionContainer
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
@@ -418,7 +418,7 @@ private fun UserMessageBubble(
             )
         }
         if (visiblePrompt.request.isNotBlank()) {
-            SelectionContainer {
+            BackAwareSelectionContainer {
                 Text(
                     text = visiblePrompt.request,
                     style = MiuixTheme.textStyles.body1.copy(
@@ -902,7 +902,7 @@ private fun AgentMessageBlock(
                 )
             }
             message.renderMarkdown -> {
-                SelectionContainer {
+                BackAwareSelectionContainer {
                     StaticMarkdown(
                         content = message.content,
                         tone = MarkdownTone.Answer,
@@ -912,7 +912,7 @@ private fun AgentMessageBlock(
                 }
             }
             message.content.isNotBlank() -> {
-                SelectionContainer {
+                BackAwareSelectionContainer {
                     Text(
                         text = message.content,
                         style = MiuixTheme.textStyles.body1.copy(

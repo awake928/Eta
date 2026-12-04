@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -43,6 +42,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.subagent.SubagentStepSnapshot
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.components.BackAwareSelectionContainer
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import top.yukonga.miuix.kmp.basic.Icon
@@ -422,7 +422,7 @@ private fun SubagentInspectorContent(
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
                 )
-                SelectionContainer {
+                BackAwareSelectionContainer {
                     Text(
                         text = snapshot.output,
                         style = MiuixTheme.textStyles.body2,
@@ -511,7 +511,7 @@ private fun SubagentStepRow(
             enter = ExpandDownEnter,
             exit = CollapseUpExit,
         ) {
-            SelectionContainer {
+            BackAwareSelectionContainer {
                 Text(
                     text = step.detail,
                     style = if (step.kind == SubagentStepSnapshot.KIND_TOOL) {

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.SearchOff
@@ -30,6 +29,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.data.provider.CommunityCatalog
 import io.github.mangi.eta.data.provider.CommunityCatalogProvider
 import io.github.mangi.eta.data.provider.CommunityCatalogSource
+import io.github.mangi.eta.ui.components.BackAwareSelectionContainer
 import io.github.mangi.eta.ui.state.CommunityCatalogStore
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
@@ -268,7 +268,7 @@ internal fun CommunityCatalogProviderScreen(
                         fontSize = MiuixTheme.textStyles.headline1.fontSize,
                         fontWeight = FontWeight.Medium,
                     )
-                    SelectionContainer {
+                    BackAwareSelectionContainer {
                         Text(
                             text = provider.baseUrl,
                             style = MiuixTheme.textStyles.body2,
