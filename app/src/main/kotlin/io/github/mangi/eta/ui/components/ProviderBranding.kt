@@ -40,6 +40,40 @@ internal fun modelOrProviderBrandLogoRes(modelId: String?, sourceType: String?):
     modelId?.let(::modelBrandLogoRes)
         ?: sourceType?.let(::providerBrandLogoRes)
 
+/** 空状态页用的大图标：纯图形、不带圆底，按品牌原色渲染。 */
+internal data class ModelMarkUi(
+    @param:DrawableRes val logo: Int,
+    val followsTheme: Boolean = false,
+)
+
+internal fun modelMarkUi(modelId: String?): ModelMarkUi? {
+    val normalized = modelId?.trim()?.lowercase() ?: return null
+    if (normalized.isEmpty()) return null
+    val rule = MODEL_MARK_RULES.firstOrNull { it.pattern.containsMatchIn(normalized) } ?: return null
+    return ModelMarkUi(logo = rule.logo, followsTheme = rule.followsTheme)
+}
+
+private data class ModelMarkRule(
+    @param:DrawableRes val logo: Int,
+    val pattern: Regex,
+    val followsTheme: Boolean = false,
+)
+
+/** OpenAI 的官方形象本身就是单色，跟随主题；其余品牌固定原色。 */
+private val MODEL_MARK_RULES = listOf(
+    ModelMarkRule(
+        logo = R.drawable.model_mark_openai,
+        pattern = modelFamilyPattern("gpt", "chatgpt", "o1", "o3", "o4", "codex"),
+        followsTheme = true,
+    ),
+    ModelMarkRule(R.drawable.model_mark_claude, modelFamilyPattern("claude")),
+    ModelMarkRule(R.drawable.model_mark_gemini, modelFamilyPattern("gemini")),
+    ModelMarkRule(R.drawable.model_mark_deepseek, modelFamilyPattern("deepseek")),
+    ModelMarkRule(R.drawable.model_mark_qwen, modelFamilyPattern("qwen", "qwq", "qvq")),
+    ModelMarkRule(R.drawable.model_mark_minimax, modelFamilyPattern("minimax", "abab")),
+    ModelMarkRule(R.drawable.model_mark_hunyuan, modelFamilyPattern("hunyuan")),
+)
+
 private data class ModelBrandRule(
     @param:DrawableRes val logo: Int,
     val pattern: Regex,

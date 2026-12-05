@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -911,7 +912,23 @@ internal fun ModelBrandMark(
     modelId: String?,
     sourceType: String?,
     size: Dp,
+    markStyle: Boolean = false,
 ) {
+    val mark = if (markStyle) modelMarkUi(modelId) else null
+    if (mark != null) {
+        Image(
+            painter = painterResource(mark.logo),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            colorFilter = if (mark.followsTheme) {
+                ColorFilter.tint(MiuixTheme.colorScheme.onSurface)
+            } else {
+                null
+            },
+            modifier = Modifier.size(size),
+        )
+        return
+    }
     val logo = modelOrProviderBrandLogoRes(modelId, sourceType)
     if (logo != null) {
         Image(

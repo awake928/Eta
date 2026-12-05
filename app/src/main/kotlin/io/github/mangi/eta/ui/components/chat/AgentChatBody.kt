@@ -1267,9 +1267,10 @@ private fun EmptyChatState(
                 ModelBrandMark(
                     modelId = modelId,
                     sourceType = modelSourceType,
-                    size = 64.dp,
+                    size = 46.dp,
+                    markStyle = true,
                 )
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = stringResource(R.string.ui_how_can_i_help_you_e75391),
                     style = MiuixTheme.textStyles.title2.copy(
