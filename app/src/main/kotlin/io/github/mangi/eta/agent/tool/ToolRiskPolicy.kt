@@ -50,7 +50,7 @@ internal object ToolRiskPolicy {
         CommandRule(Regex("""\bappops\s+set\b"""), "修改应用权限"),
         CommandRule(Regex("""\bfind\b[^|;]*-delete\b"""), "删除文件"),
         CommandRule(Regex("""\bxargs\s+rm\b"""), "删除文件"),
-        CommandRule(Regex("""\brm\s+-[a-zA-Z]*[rR]"""), "删除文件"),
+        CommandRule(Regex("""\brm\s+"""), "删除文件"),
         CommandRule(Regex("""\btruncate\b"""), "清空文件"),
         CommandRule(Regex("""\bdd\s+if="""), "写入磁盘"),
         CommandRule(Regex("""\bmkfs\."""), "格式化分区"),
@@ -90,8 +90,18 @@ internal object ToolRiskPolicy {
     /** 单双引号包住的内容。双引号用 \x22 写，避免和原始字符串的结束标记撞上。 */
     private val quotedBody = Regex("""'[^']*'|\x22[^\x22]*\x22""")
 
-    /** `cd` 后面的那一个参数。 */
-    private val cdArgument = Regex("""\bcd\s+[^\s|;&]+""")
+    /** 命令分段：这些符号之后是另一条命令。 */
+    private val segmentSeparators = Regex("""(?:&&|\|\||;|\||\n)+""")
+
+    private val tokenWhitespace = Regex("""\s+""")
+
+    /** 重定向目标：`>` 后面那一个参数。 */
+    private val redirectTarget = Regex("""(?:^|[\s;|&])>{1,2}\s*([^\s|;&<>]+)""")
+
+    /** 会动手改文件的命令首词。只有它们的参数才当成目标。 */
+    private val destructiveVerbs = setOf(
+        "rm", "rmdir", "mv", "cp", "tee", "dd", "truncate", "shred", "install", "ln",
+    )
 
     /** 动作按钮上的动词。按钮回答「按下去会做什么」，所以写动作本身。 */
     private val actionLabels = mapOf(
@@ -152,9 +162,8 @@ internal object ToolRiskPolicy {
         // 拿它们去匹配危险动词会让日常操作变成天天弹卡。
         val scanning = stripQuoted(stripHeredoc(command))
         val rule = commandRules.firstOrNull { it.pattern.containsMatchIn(scanning) } ?: return null
-        // 目标仍从全文提取（引号里的路径是真实目标），但 cd 的参数不是「被动对象」，
-        // 否则 `cd /workspace && rm -rf build` 会因为 /workspace 等于白名单前缀本身而判成越界。
-        val targets = extractTargets(stripCd(command))
+        // 目标只从动手命令的参数里取，只读引用（ls、cat、grep）不参与。
+        val targets = extractTargets(command)
         val scoped = rule.category !in neverScoped &&
             allOwnScope(targets) &&
             !scanning.contains("~/")
@@ -190,29 +199,39 @@ internal object ToolRiskPolicy {
      */
     private fun stripQuoted(command: String): String = quotedBody.replace(command, "\"\"")
 
-    /**
-     * 去掉 `cd` 后面的目录。
-     *
-     * 切进工作区不是动手改它，`cd /workspace && rm -rf build` 的任务目标是 build。
-     * 若不剥掉这一项，`/workspace` 会因为等于白名单前缀本身而让整条命令判成越界。
-     */
-    private fun stripCd(command: String): String = cdArgument.replace(command, " ")
 
     /**
-     * 从命令里捞出可能被动手的路径。
+     * 从命令里捞出这次真正会被动手的路径。
      *
-     * 不用完整的 shell 解析：按空白和 shell 元字符切开，只保留像路径的片段，
-     * 已经够覆盖 `rm -rf /a/b`、重定向到 `/data/x`、`find /a -delete` 这几种常见写法。
+     * 只看每个命令段里「动手动词」后面的参数，外加重定向的目标。
+     * 早先按全文扫绝对路径的做法行不通：`ls -la /workspace`、`grep -r x /workspace`
+     * 这类只读引用会把白名单根目录带上，整条命令因此判成越界。
+     *
      * 漏提取的后果是多问一次，不是漏问。
      */
     private fun extractTargets(command: String): List<String> {
+        // heredoc 正文是数据，里面的路径不参与。
+        val source = stripHeredoc(command)
         val result = mutableListOf<String>()
-        for (raw in command.split(tokenSeparators)) {
-            if (!looksLikePath(raw)) continue
-            val target = raw.trimEnd(',', ';', ')')
-            if (target.length > 1 && result.none { it == target }) result.add(target)
+        for (segment in segmentSeparators.split(source)) {
+            val tokens = segment.trim().split(tokenWhitespace).filter { it.isNotBlank() }
+            if (tokens.isEmpty()) continue
+            val verb = tokens.first().substringAfterLast('/')
+            val handlesPaths = verb in destructiveVerbs ||
+                (verb == "find" && segment.contains("-delete")) ||
+                (verb == "xargs" && tokens.getOrNull(1) == "rm")
+            if (handlesPaths) {
+                for (token in tokens.drop(1)) addTarget(result, token)
+            }
+            for (match in redirectTarget.findAll(segment)) addTarget(result, match.groupValues[1])
         }
         return result
+    }
+
+    private fun addTarget(result: MutableList<String>, raw: String) {
+        val token = raw.trim('"', '\'', ',', ';', ')', '(')
+        if (!looksLikePath(token)) return
+        if (token.length > 1 && result.none { it == token }) result.add(token)
     }
 
     /**
@@ -251,6 +270,4 @@ internal object ToolRiskPolicy {
         }
         return false
     }
-
-    private val tokenSeparators = Regex("""[\s|;&<>()"'`]+""")
 }

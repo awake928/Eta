@@ -183,6 +183,24 @@ class ToolRiskPolicyTest {
     }
 
     @Test
+    fun `只读引用不算动手目标`() {
+        // 清理时常见「删完顺手 ls 一下」，ls 的路径不是被动对象，
+        // 早先按全文扫路径会因此把整条命令判成越界。
+        val risk = requireNotNull(
+            command("terminal", "cd /workspace && rm -rf build && ls -la /workspace"),
+        )
+        assertTrue(risk.scoped)
+    }
+
+    @Test
+    fun `不递归的删除同样要判`() {
+        // 只匹配带 r 的形式会漏掉 rm -f，而 rm -f 一样能删掉用户的文件。
+        val risk = requireNotNull(command("terminal", "rm -f /sdcard/Download/x.apk"))
+        assertEquals("删除文件", risk.category)
+        assertFalse(risk.scoped)
+    }
+
+    @Test
     fun `正文宽松匹配：路径或目录名出现都算提到`() {
         val targets = listOf("/data/local/tmp/eta/build", "/data/local/tmp/eta/x.bin")
         assertEquals(emptyList<String>(), ToolRiskPolicy.missingFromNarrative(
