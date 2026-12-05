@@ -417,6 +417,16 @@ internal class AgentRuntimeRunExecutor(
                 } else {
                     null
                 }
+            // 实际工作区与共享挂载目录：换设备、换挂载点都不必改策略表里的默认常量。
+            val riskScopes = runCatching {
+                val context = executor.terminalExecutionContext
+                buildList {
+                    add(context.androidWorkspacePath)
+                    add(context.linuxWorkspacePath)
+                    for (mount in context.sharedMounts) add(mount.sourcePath)
+                }
+            }.getOrDefault(emptyList())
+
             val runToolExecutor = AgentModelClient.ToolExecutor { call ->
                 // 合并前的 ask_choice／choose 只在历史里存在；模型照历史复读时按现用名执行。
                 if (AgentToolAliases.canonical(call.name) == AgentAskUserToolCatalog.ASK_USER) {
@@ -424,7 +434,7 @@ internal class AgentRuntimeRunExecutor(
                 }
                 // 执行边界：策略表判出的风险与用户指定的逐工具确认，合成一次确认。
                 val callArgs = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
-                val risk = runCatching { ToolRiskPolicy.assess(call.name, callArgs) }.getOrNull()
+                val risk = runCatching { ToolRiskPolicy.assess(call.name, callArgs, riskScopes) }.getOrNull()
                 val needsConfirm = (risk != null && !risk.scoped) ||
                     AgentToolRequirements.requiresConfirmation(call.name, confirmationTools())
                 // 危险动作的信息全在正文里，卡片只承载决定。正文一个字没提时先退回，

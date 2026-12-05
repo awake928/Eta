@@ -234,6 +234,16 @@ class ToolRiskPolicyTest {
     }
 
     @Test
+    fun `运行时补充的地盘也会豁免`() {
+        // 换设备或换挂载点后，实际工作区由运行时注入，不必回头改默认常量。
+        val args = JSONObject().put("command", "rm -rf /opt/work/build")
+        assertFalse(requireNotNull(ToolRiskPolicy.assess("terminal", args)).scoped)
+        assertTrue(
+            requireNotNull(ToolRiskPolicy.assess("terminal", args, listOf("/opt/work"))).scoped,
+        )
+    }
+
+    @Test
     fun `正文宽松匹配：路径或目录名出现都算提到`() {
         val targets = listOf("/data/local/tmp/eta/build", "/data/local/tmp/eta/x.bin")
         assertEquals(emptyList<String>(), ToolRiskPolicy.missingFromNarrative(

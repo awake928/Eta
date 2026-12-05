@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.tool
 
+import io.github.mangi.eta.BuildConfig
 import org.json.JSONObject
 
 /**
@@ -30,14 +31,20 @@ internal data class ToolRisk(
  */
 internal object ToolRiskPolicy {
 
-    /** 自己的地盘：工作区、构建产物、App 私有目录。这些地方的日常清理不该变成确认噪音。 */
-    private val ownScopes = listOf(
-        "/data/local/tmp/eta",
-        "/workspace",
-        "/data/user/0/io.github.mangi.eta",
-        "/data/data/io.github.mangi.eta",
-        "/storage/emulated/0/Android/data/io.github.mangi.eta",
-    )
+    /**
+     * 自己的地盘：工作区、构建产物、App 私有目录。这些地方的日常清理不该变成确认噪音。
+     *
+     * 包名取编译期常量，debug 变体或改名时自动跟随；Linux 环境的两条只是默认值，
+     * 运行时会用实际工作区与共享挂载目录补充——换设备、换挂载点都不必改代码。
+     */
+    private val ownScopes: List<String> = buildList {
+        add("/workspace")
+        add("/data/local/tmp/eta")
+        val pkg = BuildConfig.APPLICATION_ID
+        add("/data/user/0/" + pkg)
+        add("/data/data/" + pkg)
+        add("/storage/emulated/0/Android/data/" + pkg)
+    }
 
     private data class CommandRule(val pattern: Regex, val category: String)
 
@@ -125,13 +132,37 @@ internal object ToolRiskPolicy {
         "重启设备" to "重启",
     )
 
-    fun assess(tool: String, arguments: JSONObject): ToolRisk? = when {
-        tool in commandTools -> assessCommand(
-            command = arguments.optString("command"),
-            declaredCwd = arguments.optString("cwd"),
-        )
-        tool in writingFileTools -> assessWritePath(arguments.optString("path"))
-        else -> null
+    /**
+     * 判定一次调用。
+     *
+     * [extraScopes] 是运行时补充的地盘，例如实际工作区路径与共享挂载的宿主目录；
+     * 不传就只用默认集合，保证这里是纯函数、单测好写。
+     */
+    fun assess(
+        tool: String,
+        arguments: JSONObject,
+        extraScopes: List<String> = emptyList(),
+    ): ToolRisk? {
+        val scopes = resolveScopes(extraScopes)
+        return when {
+            tool in commandTools -> assessCommand(
+                command = arguments.optString("command"),
+                declaredCwd = arguments.optString("cwd"),
+                scopes = scopes,
+            )
+            tool in writingFileTools -> assessWritePath(arguments.optString("path"), scopes)
+            else -> null
+        }
+    }
+
+    private fun resolveScopes(extra: List<String>): List<String> {
+        if (extra.isEmpty()) return ownScopes
+        val merged = ownScopes.toMutableList()
+        for (raw in extra) {
+            val path = raw.trim().trimEnd('/')
+            if (path.startsWith("/") && merged.none { it == path }) merged.add(path)
+        }
+        return merged
     }
 
     /**
@@ -161,7 +192,7 @@ internal object ToolRiskPolicy {
         return missing
     }
 
-    private fun assessCommand(command: String, declaredCwd: String): ToolRisk? {
+    private fun assessCommand(command: String, declaredCwd: String, scopes: List<String>): ToolRisk? {
         if (command.isBlank()) return null
         // 只看真正会被执行的部分：heredoc 正文和引号内容都是数据。
         // 写文件、跑脚本、grep 危险字样时那里满屏都是 rm、重定向、注释头，
@@ -178,8 +209,8 @@ internal object ToolRiskPolicy {
             addAll(extractCdTargets(command))
         }
         val scoped = rule.category !in neverScoped &&
-            allOwnScope(targets) &&
-            workingDirs.all { isOwnScopeOrSelf(it) } &&
+            allOwnScope(targets, scopes) &&
+            workingDirs.all { isOwnScopeOrSelf(it, scopes) } &&
             !scanning.contains("~/")
         return ToolRisk(rule.category, targets, scoped)
     }
@@ -187,13 +218,13 @@ internal object ToolRiskPolicy {
     /**
      * 相对路径、`content://` 之类交给各自的工具边界处理，这里只看能解析的绝对路径。
      */
-    private fun assessWritePath(path: String): ToolRisk? {
+    private fun assessWritePath(path: String, scopes: List<String>): ToolRisk? {
         val target = path.trim().trim('"', '\'')
         if (!target.startsWith("/")) return null
         return ToolRisk(
             category = "写入 App 私有区外的文件",
             targets = listOf(target),
-            scoped = isOwnScope(target),
+            scoped = isOwnScope(target, scopes),
         )
     }
 
@@ -267,11 +298,11 @@ internal object ToolRiskPolicy {
      * 和被动目标的判断差这一点：`cd /workspace` 是正常操作，
      * 而 `rm -rf /workspace` 会把工作区本身带走，两者的严格程度不同。
      */
-    private fun isOwnScopeOrSelf(target: String): Boolean {
+    private fun isOwnScopeOrSelf(target: String, scopes: List<String>): Boolean {
         if (target.contains("..")) return false
         val path = target.trimEnd('/')
         if (path.isEmpty()) return false
-        for (scope in ownScopes) {
+        for (scope in scopes) {
             if (path == scope || path.startsWith(scope + "/")) return true
         }
         return false
@@ -303,18 +334,18 @@ internal object ToolRiskPolicy {
      * 后者会把工作区连同临时产物一起带走，值得停一下。空目标列表视为日常动作，
      * 因为命令里没有绝对路径时动作范围由 cwd 决定，而 cwd 默认就是工作区。
      */
-    private fun allOwnScope(targets: List<String>): Boolean {
+    private fun allOwnScope(targets: List<String>, scopes: List<String>): Boolean {
         for (target in targets) {
-            if (!isOwnScope(target)) return false
+            if (!isOwnScope(target, scopes)) return false
         }
         return true
     }
 
-    private fun isOwnScope(target: String): Boolean {
+    private fun isOwnScope(target: String, scopes: List<String>): Boolean {
         if (target.contains("..")) return false
         val path = target.trimEnd('/')
         if (path.isEmpty()) return false
-        for (scope in ownScopes) {
+        for (scope in scopes) {
             if (path.startsWith(scope + "/")) return true
         }
         return false
