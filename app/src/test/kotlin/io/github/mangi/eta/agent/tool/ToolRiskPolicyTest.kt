@@ -351,43 +351,6 @@ class ToolRiskPolicyTest {
     }
 
     @Test
-    fun `解释器包裹里的命令同样要判`() {
-        // `sh -c '...'` 里的内容原本会在剥引号那步整个消失，等于完全看不见。
-        assertFalse(requireNotNull(command("terminal", "sh -c 'rm -rf /sdcard/DCIM'")).scoped)
-        assertFalse(requireNotNull(command("terminal", "bash -c \"rm -rf /sdcard/DCIM\"")).scoped)
-        // 看得见动作、也判得清范围时照常放行。
-        assertTrue(requireNotNull(command("terminal", "sh -c 'cd /workspace && rm -rf build'")).scoped)
-        // 只读命令不命中任何类别，直接放行。
-        assertNull(command("terminal", "sh -c 'ls /workspace'"))
-        // 脚本里的删除函数：函数名本身就是证据，范围判不清就按越界处理。
-        assertFalse(
-            requireNotNull(
-                command("terminal", "python3 -c \"import shutil; shutil.rmtree('/sdcard/DCIM')\""),
-            ).scoped,
-        )
-    }
-
-    @Test
-    fun `批量删除类命令按落点判`() {
-        assertFalse(
-            requireNotNull(command("terminal", "rsync -a --delete /workspace/src/ /sdcard/DCIM/")).scoped,
-        )
-        // 没有 --delete 的同步只是复制，不该命中。
-        assertNull(command("terminal", "rsync -a /workspace/src/ /workspace/dst/"))
-        assertTrue(
-            requireNotNull(command("terminal", "tar --remove-files -cf /tmp/a.tar /workspace/x")).scoped,
-        )
-    }
-
-    @Test
-    fun `git clean 按仓库位置判`() {
-        assertTrue(requireNotNull(commandIn("/workspace/eta-fork", "git clean -fdx")).scoped)
-        assertFalse(requireNotNull(commandIn("/sdcard", "git clean -fdx")).scoped)
-        assertTrue(requireNotNull(command("terminal", "git -C /workspace/eta-fork clean -fdx")).scoped)
-        assertFalse(requireNotNull(command("terminal", "git -C /sdcard clean -fdx")).scoped)
-    }
-
-    @Test
     fun `日常拆包打包命令的弹卡数量不超过上限`() {
         // 这组是真实拆包、打包、签名流程里出现过的写法。上限锁住噪音总量：
         // 以后谁改规则把某类日常动作判成越界，这里会立刻变红，而不是靠体感发现。

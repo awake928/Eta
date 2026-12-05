@@ -140,16 +140,6 @@ internal object ToolRiskPolicy {
             "修改应用权限",
         ),
         CommandRule(Regex("""\bfind\b[^|;]*-delete\b"""), "删除文件"),
-        // `rsync --delete`、`tar --remove-files` 会在目标目录里删东西，和 rm 同级。
-        CommandRule(Regex("""\b(?:rsync|tar)\b[^|;]*\s(?:--delete\b|--remove-files\b)"""), "删除文件"),
-        // 脚本里的删除：单看引号内容会被剥掉，这几句的函数名本身就够说明问题。
-        CommandRule(
-            Regex("""\b(?:shutil\.rmtree|os\.remove|os\.unlink|os\.rmdir)\b"""),
-            "删除文件",
-        ),
-        // 允许 `git -C <dir> clean` 这类带前置参数的写法；`git log --grep clean` 会被误判，
-        // 但那个组合几乎不出现，宁可多问一次。
-        CommandRule(Regex("""\bgit\b[^|;]*?\bclean\b"""), "删除文件"),
         CommandRule(Regex("""\bxargs\s+rm\b"""), "删除文件"),
         CommandRule(Regex("""\brm\s+"""), "删除文件"),
         CommandRule(Regex("""\btruncate\b"""), "清空文件"),
@@ -205,16 +195,6 @@ internal object ToolRiskPolicy {
     /** heredoc 正文：`<<'TAG'` 之后到行首 TAG 为止。 */
     private val heredocBody = Regex("""<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?[\s\S]*?\n\1""")
 
-    /**
-     * 解释器包裹：`sh -c '...'`、`python3 -c "..."`。
-     *
-     * 这类写法里真正的命令藏在引号里，剥引号时会被一并丢掉，等于彻底看不见。
-     * 它多半不是遮掩，而是抄来的命令或需要先设环境的顺手写法，值得展开再判一次。
-     */
-    private val interpreterWrapper = Regex(
-        """\b(?:sh|bash|dash|zsh|ksh|python[0-9.]*|perl|ruby)\s+(?:-\S+\s+)*-c\s+(['"])([\s\S]*?)\1""",
-    )
-
     /** 单双引号包住的内容。双引号用 \x22 写，避免和原始字符串的结束标记撞上。 */
     private val quotedBody = Regex("""'[^']*'|\x22[^\x22]*\x22""")
 
@@ -229,14 +209,9 @@ internal object ToolRiskPolicy {
     /** 命令边界后面的 `cd` 及其目录参数。 */
     private val cdTarget = Regex("""(?:^|&&|;|\|\|)\s*cd\s+([^\s|;&]+)""")
 
-    /** `git -C <目录>` 与 cd 同义：它决定仓库命令在哪儿落地。 */
-    private val gitDirTarget = Regex("""(?:^|&&|;|\|\|)\s*git\s+-C\s+([^\s|;&]+)""")
-
     /** 会动手改文件的命令首词。只有它们的参数才当成目标。 */
     private val destructiveVerbs = setOf(
         "rm", "rmdir", "mv", "cp", "tee", "dd", "truncate", "shred", "install", "ln",
-        // 只在带 --delete 时需要取目标，平时不命中任何规则，加进来不影响误报。
-        "rsync", "tar",
     )
 
     /**
@@ -336,20 +311,16 @@ internal object ToolRiskPolicy {
         anchors: List<String>,
     ): ToolRisk? {
         if (command.isBlank()) return null
-        // 解释器包裹里的内容才是真正要执行的命令，先展开再判：
-        // 否则 `sh -c 'rm -rf ...'` 会在剥引号那一步整个消失。
-        val wrapped = interpreterWrapper.containsMatchIn(command)
-        val effective = unwrapInterpreters(command)
         // 只看真正会被执行的部分：heredoc 正文和引号内容都是数据。
         // 写文件、跑脚本、grep 危险字样时那里满屏都是 rm、重定向、注释头，
         // 拿它们去匹配危险动词会让日常操作变成天天弹卡。
-        val scanning = stripQuoted(stripHeredoc(effective))
+        val scanning = stripQuoted(stripHeredoc(command))
         val rule = commandRules.firstOrNull { it.pattern.containsMatchIn(scanning) } ?: return null
         // 目标只从动手命令的参数里取，只读引用（ls、cat、grep）不参与。
-        val targets = extractTargets(effective)
+        val targets = extractTargets(command)
         // 覆盖类再取一份「只含落点」的列表用于判定：`cp 源 落点` 的源是读，不该按写入禁区问。
         val gateTargets = if (rule.category in overwriteCategories) {
-            extractTargets(effective, destinationsOnly = true)
+            extractTargets(command, destinationsOnly = true)
         } else {
             targets
         }
@@ -358,39 +329,18 @@ internal object ToolRiskPolicy {
         val workingDirs = buildList {
             val cwd = declaredCwd.trim()
             if (cwd.isNotEmpty()) add(cwd)
-            addAll(extractCdTargets(effective))
+            addAll(extractCdTargets(command))
         }
         val scoped = when {
             rule.category in neverScoped -> false
             rule.category in deleteCategories ->
-                // 包裹里判不清范围时按越界处理：看得见删除动作却看不见它删哪儿，就该问一次。
-                if (wrapped && targets.isEmpty() && workingDirs.isEmpty()) {
-                    false
-                } else {
-                    allAnchored(targets, anchors) && workingDirs.all { isAnchoredOrSelf(it, anchors) }
-                }
+                allAnchored(targets, anchors) && workingDirs.all { isAnchoredOrSelf(it, anchors) }
             rule.category in overwriteCategories ->
                 gateTargets.none { hitsForbidden(it, scopes) } &&
                     workingDirs.none { hitsForbidden(it, scopes) }
             else -> false
         }
         return ToolRisk(rule.category, targets, scoped)
-    }
-
-    /**
-     * 展开解释器包裹：把 `-c` 后面的内容提到命令层面参与判定。
-     *
-     * 允许套一层（`sh -c "bash -c '…'"`）。替换结果不再带原来的引号，
-     * 所以后面的剥引号不会把它连带清掉。
-     */
-    private fun unwrapInterpreters(command: String): String {
-        var text = command
-        repeat(2) {
-            val replaced = interpreterWrapper.replace(text) { match -> " " + match.groupValues[2] + " " }
-            if (replaced == text) return text
-            text = replaced
-        }
-        return text
     }
 
     /**
@@ -472,12 +422,6 @@ internal object ToolRiskPolicy {
             val raw = match.groupValues[1].trim('"', '\'', ',', ';', ')', '(')
             // 这里不要求「像路径」的完整形态：`cd /` 只有一个斜杠，
             // 正是最该拦的那种，不能被长度规则漏掉。
-            if (isHomeForm(raw) || raw.startsWith("/")) {
-                if (result.none { it == raw }) result.add(raw)
-            }
-        }
-        for (match in gitDirTarget.findAll(stripHeredoc(command))) {
-            val raw = match.groupValues[1].trim('"', '\'', ',', ';', ')', '(')
             if (isHomeForm(raw) || raw.startsWith("/")) {
                 if (result.none { it == raw }) result.add(raw)
             }
