@@ -47,7 +47,7 @@ class ToolRiskPolicyTest {
             "cmd package uninstall com.example" to "卸载应用",
             "pm clear com.example" to "清除应用数据",
         ).forEach { (cmd, category) ->
-            val risk = requireNotNull(command("terminal", cmd), cmd)
+            val risk = requireNotNull(command("terminal", cmd)) { cmd }
             assertEquals(category, risk.category)
             assertFalse(risk.scoped)
         }
@@ -62,7 +62,7 @@ class ToolRiskPolicyTest {
             "pm disable com.example",
             "svc power stayon true",
         ).forEach { cmd ->
-            val risk = requireNotNull(command("terminal", cmd), cmd)
+            val risk = requireNotNull(command("terminal", cmd)) { cmd }
             assertFalse(risk.scoped)
         }
     }
