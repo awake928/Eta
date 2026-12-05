@@ -432,6 +432,9 @@ internal class AgentRuntimeRunExecutor(
                 if (AgentToolAliases.canonical(call.name) == AgentAskUserToolCatalog.ASK_USER) {
                     return@ToolExecutor askUser(call, session, request.runId)
                 }
+                // 卡片对模型是不可见的一层：确认与否在结果里原本没有任何痕迹，
+                // 只能靠「命令执行成功了」去反推，容易把「确认后执行」误判成「没被拦」。
+                var confirmedByUser = false
                 // 执行边界：策略表判出的风险与用户指定的逐工具确认，合成一次确认。
                 val callArgs = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
                 val risk = runCatching { ToolRiskPolicy.assess(call.name, callArgs, riskScopes) }.getOrNull()
@@ -514,9 +517,10 @@ internal class AgentRuntimeRunExecutor(
                                     .toString(),
                             )
                         }
+                        confirmedByUser = true
                     }
                 }
-                if (call.name in ImageGenToolCatalog.names) {
+                val toolResult = if (call.name in ImageGenToolCatalog.names) {
                     if (!Prefs.isToolEnabled(call.name)) {
                         AgentModelClient.ToolResult(
                             JSONObject()
@@ -578,6 +582,7 @@ internal class AgentRuntimeRunExecutor(
                             ?.let { ConversationMemoryPins.recordOwnWrite(conversationId, it.optString("revision")) }
                     }
                 }
+                if (confirmedByUser) markConfirmed(toolResult) else toolResult
             }
             val completedResponse = AgentModelClient.complete(
                 config = request.config,
@@ -785,6 +790,19 @@ internal class AgentRuntimeRunExecutor(
             .lastOrNull { it.role == "assistant" && it.content.isNotBlank() }
             ?.content
             .orEmpty()
+
+    /**
+     * 给「经用户确认后执行」的结果加上标记。
+     *
+     * 卡片是模型看不见的一层：不标这一笔，模型只能凭「命令执行成功」反推有没有被拦，
+     * 会把「确认后执行」误判成「没有护栏」。加上 `confirmed` 之后，行为与日志一致，
+     * 也不必再翻 logcat 才能确认判定是否在工作。
+     */
+    private fun markConfirmed(result: AgentModelClient.ToolResult): AgentModelClient.ToolResult {
+        val json = runCatching { JSONObject(result.content) }.getOrNull() ?: return result
+        json.put("confirmed", true)
+        return result.copy(content = json.toString())
+    }
 
     private fun narrativeNotice(session: AgentRuntimeSession, risk: ToolRisk): String {
         if (risk.targets.isEmpty()) return ""
