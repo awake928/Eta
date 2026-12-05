@@ -56,13 +56,15 @@ internal object AgentAskUserToolCatalog {
         return AgentToolSchema.function(
             name = ASK_USER,
             description = "在界面上让用户做一个决定：不给 options 时是二选一确认卡，给 2 到 6 个 options 时是竖排选项卡。" +
-                "question 写一句人话引导语，比如「清理这 3 个文件？」「方案选哪个？」，不要带工具名和参数。" +
-                "需要用户点头的动作（删除、卸载、覆盖、结束自身进程、重启）不要给 options：" +
-                "confirm_label 是动作按钮的文字，写具体动作：清理／发送／卸载／允许，两到四个字；cancel_label 省略时用「取消」；" +
-                "destructive 为 true 表示这个动作不可恢复，界面会用红色按钮并把它放在左边防误触；发送、上传这类用 false。" +
-                "让人挑方案、挑内容、收集偏好时才给 2 到 6 个 options：" +
+                "question 写一句人话引导语，比如「这个方案选哪个？」，不要带工具名和参数。" +
+                "删除、卸载、清数据、覆盖、结束自身进程、重启这类不可逆动作不要调用本工具：运行时会强制弹卡，" +
+                "你只需要先写正文说明要动什么，不要自己再造一次确认。" +
+                "需要动作确认但不是破坏性的事（比如要不要继续某个思路）可不给 options，走二选一确认卡：" +
+                "confirm_label 是动作按钮的文字，写具体动作，两到四个字；cancel_label 省略时用「取消」；" +
+                "destructive 为 true 表示这个动作不可恢复，界面会用红色按钮并把它放在左边防误触。" +
+                "让人挑方案、挑内容、收集偏好时给 2 到 6 个 options：" +
                 "每个含 label（简短标题，用户点中后原样回传）、可选 detail（一行说明）、可选 badge（推荐标签，如「我的首选」）；" +
-                "选项卡形态没有确认语义，destructive 不生效，危险动作确认请改用不带 options 的形态。" +
+                "选项卡形态没有确认语义，destructive 不生效。" +
                 "要让用户看的正文、清单、原文，先写在普通回复里，不要塞进 question。" +
                 "返回 {\"selected\":\"confirm\"} 表示用户点了动作按钮，{\"selected\":\"cancel\"} 表示取消，" +
                 "{\"selected\":\"<label>\"} 表示用户点中某个选项；" +
