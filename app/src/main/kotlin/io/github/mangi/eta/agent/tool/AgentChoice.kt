@@ -18,7 +18,7 @@ internal data class ChoiceAnswer(
 }
 
 /**
- * 选项卡（choose）里的一个可选项。
+ * 选项卡（ask_user 的 options 形态）里的一个可选项。
  *
  * [label] 是标题，用户点中后原样回传；[detail] 是一行说明；[badge] 是可选推荐标签，
  * 例如「我的首选」，渲染成胶囊徽章。三者都只在 UI 层消费，不进入执行逻辑。

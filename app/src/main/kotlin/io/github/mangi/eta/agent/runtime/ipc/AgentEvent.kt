@@ -45,7 +45,7 @@ internal sealed interface AgentEvent {
                 "decision=${decision.toSafeLogToken()}"
     }
 
-    /** 模型调 ask_choice 后，UI 展开选项卡片并等待用户回答。 */
+    /** 模型调 ask_user 后，UI 按 options 渲染确认卡或选项卡，并等待用户回答。 */
     data class ChoiceRequested(
         val round: Int,
         val toolCallId: String,

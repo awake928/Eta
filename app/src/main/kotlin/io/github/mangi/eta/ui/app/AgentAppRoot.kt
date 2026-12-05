@@ -905,10 +905,10 @@ fun AgentAppRoot(
     }
 
     val sceneBackdrop = currentGlassOverlayBackdrop()
-    // 工具确认与 ask_choice 的确认卡不再用模态弹窗：改为对话内容区底部的固定条
+    // 工具确认与 ask_user 的确认卡不再用模态弹窗：改为对话内容区底部的固定条
     // （见 PendingConfirmBar）。卡片外不注册指针输入，所以挂着等待时对话照样能滑、能读清单。
 
-    // 选项卡片（options 非空）仍在对话流里内嵌渲染；不带选项的 ask_choice 走底部固定条。
+    // 选项卡形态（options 非空）仍在对话流里内嵌渲染；不带 options 的 ask_user 走底部固定条。
     var retainedNotice by remember { mutableStateOf<String?>(null) }
     characterStore.notice?.let { retainedNotice = it }
     GlassDialog(

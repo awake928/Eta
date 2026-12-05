@@ -32,8 +32,7 @@ internal object AgentToolRequirements {
         }
         register(
             RootRequirement.NONE,
-            "ask_choice",
-            "choose",
+            "ask_user",
             "get_current_context", "search_apps", "launch_app", "present_to_user", "open_uri", "browser_use", "web_search", "fetch_url",
             "observe_screen", "release_gui", "tap", "tap_area", "tap_element", "long_press",
             "long_press_element", "swipe", "scroll", "scroll_element", "type_text", "input_text",
@@ -107,14 +106,16 @@ internal object AgentToolRequirements {
 
     val toolNames: Set<String> get() = definitions.keys
 
-    fun find(name: String): LocalToolRequirement? = definitions[PersonalSearchTools.canonical(name)]
+    fun find(name: String): LocalToolRequirement? =
+        definitions[PersonalSearchTools.canonical(AgentToolAliases.canonical(name))]
 
     /**
      * 命中 [confirmTools] 的工具在执行前必须得到用户确认。
      * 集合为空时等于不拦截，保持现有「开关允许即执行」的行为。
      */
     fun requiresConfirmation(name: String, confirmTools: Set<String>): Boolean =
-        name.isNotEmpty() && PersonalSearchTools.canonical(name) in confirmTools
+        name.isNotEmpty() &&
+            PersonalSearchTools.canonical(AgentToolAliases.canonical(name)) in confirmTools
 
     fun rootRequirement(name: String): RootRequirement =
         requireNotNull(find(name)) { "Missing tool requirements: $name" }.rootRequirement

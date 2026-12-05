@@ -5,8 +5,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.model.AgentConversationCodec
-import io.github.mangi.eta.agent.model.catalog.AgentChoiceToolCatalog
-import io.github.mangi.eta.agent.model.catalog.AgentChooseToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentAskUserToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
@@ -38,6 +37,7 @@ import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.tool.AgentLocalTools
 import io.github.mangi.eta.agent.tool.ChoiceAnswer
 import io.github.mangi.eta.agent.tool.ChoiceOption
+import io.github.mangi.eta.agent.tool.AgentToolAliases
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.PendingSkillConflictCapabilityParser
@@ -86,7 +86,7 @@ internal class AgentRuntimeRunExecutor(
     /** 需要确认时的等待入口 (runId, toolCallId)：阻塞到用户点选或超时；省略表示全部放行。 */
     private val awaitToolConfirmation: (String, String) -> ToolConfirmationDecision =
         { _, _ -> ToolConfirmationDecision.APPROVED },
-    /** ask_choice 的等待入口 (runId, toolCallId)；省略表示立即超时。 */
+    /** ask_user 的等待入口 (runId, toolCallId)；省略表示立即超时。 */
     private val awaitChoice: (String, String) -> ChoiceAnswer =
         { _, _ -> ChoiceAnswer.EMPTY },
     /** 需要用户确认的工具名集合；默认空集，保持原有「开关允许即执行」的行为。 */
@@ -418,11 +418,9 @@ internal class AgentRuntimeRunExecutor(
                     null
                 }
             val runToolExecutor = AgentModelClient.ToolExecutor { call ->
-                if (call.name == AgentChoiceToolCatalog.ASK_CHOICE) {
-                    return@ToolExecutor askChoice(call, session, request.runId)
-                }
-                if (call.name == AgentChooseToolCatalog.CHOOSE) {
-                    return@ToolExecutor choose(call, session, request.runId)
+                // 合并前的 ask_choice／choose 只在历史里存在；模型照历史复读时按现用名执行。
+                if (AgentToolAliases.canonical(call.name) == AgentAskUserToolCatalog.ASK_USER) {
+                    return@ToolExecutor askUser(call, session, request.runId)
                 }
                 // 执行边界：策略表判出的风险与用户指定的逐工具确认，合成一次确认。
                 val callArgs = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
@@ -783,52 +781,14 @@ internal class AgentRuntimeRunExecutor(
         }
     }
 
-    /** ask_choice：把选项交给界面，等用户点选或自己写一句。 */
-    private fun askChoice(
-        call: AgentModelClient.ToolCall,
-        session: AgentRuntimeSession,
-        runId: String,
-    ): AgentModelClient.ToolResult {
-        val args = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
-        val question = args.optString("question").take(200)
-        val confirmLabel = args.optString("confirm_label").take(12).ifBlank { "允许" }
-        val cancelLabel = args.optString("cancel_label").take(12).ifBlank { "取消" }
-        val destructive = args.optBoolean("destructive", false)
-        if (question.isBlank()) {
-            return AgentModelClient.ToolResult(
-                JSONObject()
-                    .put("ok", false)
-                    .put("code", "INVALID_ARGUMENTS")
-                    .put("message", "ask_choice 需要 question 与 confirm_label")
-                    .toString(),
-            )
-        }
-        session.emit(
-            AgentEvent.ChoiceRequested(
-                round = call.round,
-                toolCallId = call.id,
-                question = question,
-                confirmLabel = confirmLabel,
-                cancelLabel = cancelLabel,
-                destructive = destructive,
-                timeoutMs = CHOICE_TIMEOUT_MS,
-            ),
-        )
-        val answer = awaitChoice(runId, call.id)
-        session.emit(
-            AgentEvent.ChoiceResolved(
-                round = call.round,
-                toolCallId = call.id,
-                selected = answer.selected,
-                text = answer.text,
-            ),
-        )
-        return AgentModelClient.ToolResult(choiceAnswerPayload(answer, ChoiceCardKind.CONFIRM))
-    }
-
-
-    /** choose：把一组互斥方案交给界面竖排渲染，等用户点选或自己写一句。 */
-    private fun choose(
+    /**
+     * ask_user：一屏一个决定，形态由 options 决定。
+     *
+     * 合并前是 ask_choice（二选一确认卡）与 choose（竖排选项卡）两个工具、两条几乎相同的等待通道；
+     * 现在只剩一条：options 为空走确认卡，2 到 6 个走选项卡，等待、超时与回传统一由
+     * [choiceAnswerPayload] 组装，卡片怎么画由 UI 按 options 是否为空决定。
+     */
+    private fun askUser(
         call: AgentModelClient.ToolCall,
         session: AgentRuntimeSession,
         runId: String,
@@ -851,23 +811,46 @@ internal class AgentRuntimeRunExecutor(
                 }
             }
         }.take(6)
-        if (question.isBlank() || options.size < 2) {
+        if (question.isBlank()) {
             return AgentModelClient.ToolResult(
                 JSONObject()
                     .put("ok", false)
                     .put("code", "INVALID_ARGUMENTS")
-                    .put("message", "choose 需要 question 与至少 2 个 options")
+                    .put("message", "ask_user 需要 question")
                     .toString(),
             )
         }
+        // 只给 1 个选项既不能当确认也不能当比选，退回让模型重写，别渲染成一张奇怪的卡。
+        if (options.size == 1) {
+            return AgentModelClient.ToolResult(
+                JSONObject()
+                    .put("ok", false)
+                    .put("code", "INVALID_ARGUMENTS")
+                    .put("message", "ask_user 的 options 要么省略走确认卡，要么给 2 到 6 个")
+                    .toString(),
+            )
+        }
+        val asOptions = options.size >= 2
+        val confirmLabel = if (asOptions) {
+            ""
+        } else {
+            args.optString("confirm_label").take(12).ifBlank { "允许" }
+        }
+        val cancelLabel = if (asOptions) {
+            ""
+        } else {
+            args.optString("cancel_label").take(12).ifBlank { "取消" }
+        }
+        // destructive 只作用于确认卡：选项卡没有确认语义，不可逆动作必须走不带 options 的形态。
+        val destructive = !asOptions && args.optBoolean("destructive", false)
         session.emit(
             AgentEvent.ChoiceRequested(
                 round = call.round,
                 toolCallId = call.id,
                 question = question,
-                confirmLabel = "",
-                cancelLabel = "",
-                destructive = false,
+                confirmLabel = confirmLabel,
+                cancelLabel = cancelLabel,
+                destructive = destructive,
                 timeoutMs = CHOICE_TIMEOUT_MS,
                 options = options,
             ),
@@ -881,7 +864,7 @@ internal class AgentRuntimeRunExecutor(
                 text = answer.text,
             ),
         )
-        return AgentModelClient.ToolResult(choiceAnswerPayload(answer, ChoiceCardKind.OPTIONS))
+        return AgentModelClient.ToolResult(choiceAnswerPayload(answer))
     }
 
     companion object {
@@ -904,7 +887,7 @@ internal class AgentRuntimeRunExecutor(
          * 定时任务没有人在场，给了它们只会白等一个超时，所以不进工具列表。
          * 这里单独列出来，不走 gui 标记：gui 标记会去抢 GUI 独占队列，弹卡期间持有它会死锁。
          */
-        internal val InteractiveChoiceTools = setOf("ask_choice", "choose")
+        internal val InteractiveChoiceTools = setOf(AgentAskUserToolCatalog.ASK_USER)
 
 
         internal fun supportsHistoryTool(operation: String): Boolean =

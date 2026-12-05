@@ -12,6 +12,7 @@ import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AnthropicEphemeralState
 import io.github.mangi.eta.agent.model.provider.gemini.GeminiEphemeralState
 import io.github.mangi.eta.agent.model.provider.openai.ResponsesEphemeralState
+import io.github.mangi.eta.agent.tool.AgentToolAliases
 
 /** Provider JSON 与 Eta 稳定会话 DTO 之间的转换；脱敏不改变普通文本与工具批次。 */
 internal object AgentConversationCodec {
@@ -89,7 +90,9 @@ internal object AgentConversationCodec {
             },
             toolCallId = message.optString("tool_call_id"),
             reasoningContent = message.optString("reasoning_content"),
-            toolCallsJson = message.optJSONArray("tool_calls")?.toString().orEmpty(),
+            toolCallsJson = message.optJSONArray("tool_calls")
+                ?.let { calls -> canonicalizeToolCallNames(calls.toString()) }
+                .orEmpty(),
         )
     }
 
@@ -181,7 +184,9 @@ internal object AgentConversationCodec {
                 add(
                     AgentModelClient.ToolCall(
                         id = stableId,
-                        name = function?.optString("name")?.trim().orEmpty().ifBlank { "unknown_tool" },
+                        name = AgentToolAliases.canonical(
+                            function?.optString("name")?.trim().orEmpty().ifBlank { "unknown_tool" },
+                        ),
                         argumentsJson = when (arguments) {
                             is JSONObject -> arguments.toString()
                             is String -> arguments.ifBlank { "{}" }
@@ -265,6 +270,26 @@ internal object AgentConversationCodec {
             reasoningContent = message.reasoningContent,
             toolCallsJson = sanitizeToolCallsJson(message.toolCallsJson),
         )
+
+    /**
+     * 历史里可能留着合并或改名前的工具名（ask_choice／choose）。
+     * 回放时必须统一成现用名，否则旧会话的 tool_calls 会指向一个已经不存在的工具，
+     * 看起来像模型编了个工具名，实际是我们自己改名留下的悬空引用。
+     */
+    private fun canonicalizeToolCallNames(raw: String): String {
+        if (raw.isBlank() || AgentToolAliases.legacyMarkers.none { raw.contains(it) }) return raw
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return raw
+        var modified = false
+        for (index in 0 until array.length()) {
+            val function = array.optJSONObject(index)?.optJSONObject("function") ?: continue
+            val name = function.optString("name")
+            val canonical = AgentToolAliases.canonical(name)
+            if (canonical == name) continue
+            function.put("name", canonical)
+            modified = true
+        }
+        return if (modified) array.toString() else raw
+    }
 
     /** 防止生图工具调用误传内联 data URL 或原始本地文件路径落入持久 transcript。 */
     private fun sanitizeToolCallsJson(raw: String): String {

@@ -3,18 +3,19 @@ package io.github.mangi.eta.agent.runtime
 import io.github.mangi.eta.agent.tool.ChoiceAnswer
 import org.json.JSONObject
 
-/** 卡片类型：确认卡只有批准/拒绝，选项卡回传用户点中的选项 label。 */
-internal enum class ChoiceCardKind { CONFIRM, OPTIONS }
-
 /**
- * 两张卡（ask_choice / choose）共用的回传组装，顺序固定：
- * 逃逸口 > 取消 > 自定义但没内容 > 确认（仅确认卡）> 选项/标记 > 超时。
+ * ask_user 的回传组装，顺序固定：
+ * 逃逸口 > 取消 > 自定义但没内容 > 用户点中的值 > 超时。
  *
  * 逃逸口永远排第一：只要 text 非空，用户原文就一定出现在模型看到的 text 字段里，
- * 不会被任何 selected 取值抢先吃掉。kind 只影响「选中了什么」的语义，不影响文字通路。
- * UI 侧以 selected = [AgentRuntimeRunExecutor.CHOICE_CUSTOM]、text = 原文回传。
+ * 不会被任何 selected 取值抢先吃掉。UI 侧以 selected = [AgentRuntimeRunExecutor.CHOICE_CUSTOM]、
+ * text = 原文回传。
+ *
+ * 确认卡与选项卡共用这一份组装，区别只在 selected 的取值：确认卡是 confirm／cancel，
+ * 选项卡是 label 原文——所以不需要再按卡片类型分支：
+ * 选项恰好叫 confirm 时，回传结果与确认卡的批准完全一致，语义也一致。
  */
-internal fun choiceAnswerPayload(answer: ChoiceAnswer, kind: ChoiceCardKind): String {
+internal fun choiceAnswerPayload(answer: ChoiceAnswer): String {
     val payload = when {
         answer.text.isNotBlank() ->
             JSONObject()
@@ -35,8 +36,6 @@ internal fun choiceAnswerPayload(answer: ChoiceAnswer, kind: ChoiceCardKind): St
                 .put("ok", false)
                 .put("code", "NO_ANSWER")
                 .put("message", "用户点了自定义但没输入内容，本步没有可用回答")
-        answer.selected == AgentRuntimeRunExecutor.CHOICE_CONFIRM && kind == ChoiceCardKind.CONFIRM ->
-            JSONObject().put("ok", true).put("selected", AgentRuntimeRunExecutor.CHOICE_CONFIRM)
         answer.selected.isNotBlank() ->
             JSONObject().put("ok", true).put("selected", answer.selected)
         else ->

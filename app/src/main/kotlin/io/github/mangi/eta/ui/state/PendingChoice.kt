@@ -11,6 +11,6 @@ data class PendingChoice(
     val cancelLabel: String,
     /** 动作不可恢复时用红色按钮并放到左边，防止拇指误触。 */
     val destructive: Boolean,
-    /** 非空表示这是 choose 选项卡：竖排渲染，点选后回传对应 label。 */
+    /** 非空表示这是 ask_user 的选项卡形态：竖排渲染，点选后回传对应 label。 */
     val options: List<ChoiceOption> = emptyList(),
 )

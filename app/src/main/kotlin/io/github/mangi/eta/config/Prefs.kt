@@ -7,6 +7,7 @@ import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
+import io.github.mangi.eta.agent.tool.AgentToolAliases
 import io.github.mangi.eta.data.model.ReasoningEffort
 import org.json.JSONArray
 
@@ -248,6 +249,8 @@ internal object Prefs {
         "browser_read", "browser_interact", "browser_screenshot" -> "browser_use"
         "search_coloros_notes" -> "search_notes"
         "search_coloros_memories" -> "search_system_memories"
+        // 合并前的两个交互工具：旧开关必须落到 ask_user 上，否则关掉过的人会莫名被重新打开。
+        "ask_choice", "choose" -> AgentToolAliases.canonical("ask_user")
         else -> PersonalSearchTools.canonical(toolName)
     }
 
@@ -270,7 +273,9 @@ internal object Prefs {
     fun isToolEnabledInSet(toolName: String, disabled: Set<String>): Boolean {
         if (disabled.isEmpty()) return true
         val canonical = canonicalToolSwitchId(toolName)
-        return toolName !in disabled && canonical !in disabled
+        if (toolName in disabled || canonical in disabled) return false
+        // 合并或改名前的名字还留在旧设置里时同样算关闭，不能让一次合并把开关悄悄打开。
+        return AgentToolAliases.namesOf(canonical).none { it in disabled }
     }
 
     fun isToolEnabled(
@@ -296,6 +301,7 @@ internal object Prefs {
             if (enabled) {
                 updated -= rawName
                 updated -= canonical
+                updated -= AgentToolAliases.namesOf(canonical)
             } else {
                 updated += canonical
             }

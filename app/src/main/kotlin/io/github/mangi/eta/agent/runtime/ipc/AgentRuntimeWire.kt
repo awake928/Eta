@@ -715,7 +715,7 @@ internal object AgentRuntimeWire {
     fun toolConfirmationDecisionFromBundle(bundle: Bundle): String =
         bundle.getString("decision").orEmpty()
 
-    /** 选项卡片回传包；selected 为选项 label 或 "custom"，text 为用户自己写的那句话。 */
+    /** 卡片回传包（确认卡与选项卡共用）；selected 为 confirm／cancel／选项 label 或 "custom"，text 为用户自己写的那句话。 */
     fun choiceResultBundle(
         runId: String,
         toolCallId: String,

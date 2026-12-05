@@ -31,7 +31,7 @@ import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 选项卡（choose）的内嵌卡片：标题 + 选项列表 + 逃逸口。
+ * 选项卡（ask_user 的 options 形态）的内嵌卡片：标题 + 选项列表 + 逃逸口。
  *
  * 直接渲染在对话流（LazyColumn）里，不是弹窗；点选项或走逃逸口都是「点一次就回填」。
  */
