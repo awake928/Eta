@@ -1270,11 +1270,11 @@ private fun EmptyChatState(
                     size = 40.dp,
                     markStyle = true,
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = stringResource(R.string.ui_how_can_i_help_you_e75391),
                     style = MiuixTheme.textStyles.title2.copy(
-                        fontSize = 22.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-0.2).sp,
                     ),

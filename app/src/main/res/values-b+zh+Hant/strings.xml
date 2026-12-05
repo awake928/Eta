@@ -360,7 +360,7 @@
   <string name="ui_accessibility_enhancement_tools_8fd257">無障礙服務</string>
   <string name="ui_no_skills_installed_yet_4e960f">尚未安裝任何 Skill</string>
   <string name="ui_replace_user_skills_250e98">取代 Skill？</string>
-  <string name="ui_how_can_i_help_you_e75391">有什麼可以幫你？</string>
+  <string name="ui_how_can_i_help_you_e75391">你好，有什麼可以幫你的嗎？</string>
   <string name="ui_server_side_web_search_ddb8e0">Provider 代管網頁搜尋</string>
   <string name="ui_permissions_560165">權限</string>
   <string name="ui_permissions_and_status_35f368">權限與狀態</string>
