@@ -162,6 +162,27 @@ class ToolRiskPolicyTest {
     }
 
     @Test
+    fun `cd 到工作区不是动手目标`() {
+        // 以前 cd /workspace 会让 /workspace 等于白名单前缀本身，整条命令判成越界。
+        val risk = requireNotNull(command("terminal", "cd /workspace && rm -rf build"))
+        assertEquals("删除文件", risk.category)
+        assertTrue(risk.scoped)
+    }
+
+    @Test
+    fun `引号里搜索危险字样不算命令`() {
+        assertNull(command("terminal", "grep -rn \"rm -rf\" /workspace"))
+        assertNull(command("terminal", "echo 'dd if=/dev/zero'"))
+    }
+
+    @Test
+    fun `引号里的路径仍然是目标`() {
+        // 判定看剥离后的命令，目标仍从全文拿，避免漏掉真的会删的目录。
+        val risk = requireNotNull(command("terminal", "rm -rf \"/workspace\""))
+        assertFalse(risk.scoped)
+    }
+
+    @Test
     fun `正文宽松匹配：路径或目录名出现都算提到`() {
         val targets = listOf("/data/local/tmp/eta/build", "/data/local/tmp/eta/x.bin")
         assertEquals(emptyList<String>(), ToolRiskPolicy.missingFromNarrative(

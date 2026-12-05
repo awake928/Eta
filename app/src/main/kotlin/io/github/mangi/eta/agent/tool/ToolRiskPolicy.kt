@@ -87,6 +87,12 @@ internal object ToolRiskPolicy {
     /** heredoc 正文：`<<'TAG'` 之后到行首 TAG 为止。 */
     private val heredocBody = Regex("""<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?[\s\S]*?\n\1""")
 
+    /** 单双引号包住的内容。双引号用 \x22 写，避免和原始字符串的结束标记撞上。 */
+    private val quotedBody = Regex("""'[^']*'|\x22[^\x22]*\x22""")
+
+    /** `cd` 后面的那一个参数。 */
+    private val cdArgument = Regex("""\bcd\s+[^\s|;&]+""")
+
     /** 动作按钮上的动词。按钮回答「按下去会做什么」，所以写动作本身。 */
     private val actionLabels = mapOf(
         "删除文件" to "删除",
@@ -141,11 +147,14 @@ internal object ToolRiskPolicy {
 
     private fun assessCommand(command: String): ToolRisk? {
         if (command.isBlank()) return null
-        // 只看真正会被 shell 执行的部分：heredoc 正文是数据（写文件、跑脚本时满屏都是），
-        // 拿它去匹配危险动词会让「改代码」变成天天弹卡。
-        val scanning = stripHeredoc(command)
+        // 只看真正会被执行的部分：heredoc 正文和引号内容都是数据。
+        // 写文件、跑脚本、grep 危险字样时那里满屏都是 rm、重定向、注释头，
+        // 拿它们去匹配危险动词会让日常操作变成天天弹卡。
+        val scanning = stripQuoted(stripHeredoc(command))
         val rule = commandRules.firstOrNull { it.pattern.containsMatchIn(scanning) } ?: return null
-        val targets = extractTargets(command)
+        // 目标仍从全文提取（引号里的路径是真实目标），但 cd 的参数不是「被动对象」，
+        // 否则 `cd /workspace && rm -rf build` 会因为 /workspace 等于白名单前缀本身而判成越界。
+        val targets = extractTargets(stripCd(command))
         val scoped = rule.category !in neverScoped &&
             allOwnScope(targets) &&
             !scanning.contains("~/")
@@ -168,10 +177,26 @@ internal object ToolRiskPolicy {
     /**
      * 去掉 heredoc 正文，只留下真正会被执行的部分。
      *
-     * `python3 - <<'PY'` 之后到结束标记之间全是数据，里面的 `rm -rf`、注释头、`~/x`
+     * `python3 - <<'PY'` 之后到结束标记之间全是数据，里面的危险动词、注释头、`~/x`
      * 都只是字符串内容，不该被当成动作。没有结束标记时原样返回，宁可按原文判。
      */
     private fun stripHeredoc(command: String): String = heredocBody.replace(command, " ")
+
+    /**
+     * 去掉引号里的内容，只剩命令本身。
+     *
+     * `grep "rm -rf" /path` 是在搜索一段文字，不是在删东西；引号里的东西是数据。
+     * 只用于危险动词匹配，提取目标路径时仍看全文，避免丢掉带空格的路径。
+     */
+    private fun stripQuoted(command: String): String = quotedBody.replace(command, "\"\"")
+
+    /**
+     * 去掉 `cd` 后面的目录。
+     *
+     * 切进工作区不是动手改它，`cd /workspace && rm -rf build` 的任务目标是 build。
+     * 若不剥掉这一项，`/workspace` 会因为等于白名单前缀本身而让整条命令判成越界。
+     */
+    private fun stripCd(command: String): String = cdArgument.replace(command, " ")
 
     /**
      * 从命令里捞出可能被动手的路径。
