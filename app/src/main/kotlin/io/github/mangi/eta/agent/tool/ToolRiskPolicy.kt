@@ -463,22 +463,29 @@ internal object ToolRiskPolicy {
         return trimmed.ifEmpty { "/" }
     }
 
-    /** 删除、清空类：目标必须落在可删范围之内，且严格长于锚点前缀。 */
+    /**
+     * 删除、清空类：目标必须落在可删范围之内，且严格长于锚点前缀。
+     *
+     * `~` 在 Linux root 与 App 身份下指向不同目录，只有所有候选都落在可删范围里才算安全：
+     * `~/.gradle/caches` 两边都是构建缓存，`~/downloads` 在 Linux 那侧就是用户目录，仍要问。
+     */
     private fun isAnchored(target: String, scopes: List<String>): Boolean {
-        for (candidate in expandHome(target)) {
-            val path = normalizePath(candidate) ?: return false
-            if (scopes.any { path.startsWith(it + "/") }) return true
+        val candidates = expandHome(target)
+        if (candidates.isEmpty()) return false
+        return candidates.all { candidate ->
+            val path = normalizePath(candidate) ?: return@all false
+            scopes.any { path.startsWith(it + "/") }
         }
-        return false
     }
 
-    /** 工作目录是否在可删范围内（允许等于锚点根目录）。 */
+    /** 工作目录是否在可删范围内（允许等于锚点根目录）。候选规则同 [isAnchored]。 */
     private fun isAnchoredOrSelf(target: String, scopes: List<String>): Boolean {
-        for (candidate in expandHome(target)) {
-            val path = normalizePath(candidate) ?: return false
-            if (scopes.any { path == it || path.startsWith(it + "/") }) return true
+        val candidates = expandHome(target)
+        if (candidates.isEmpty()) return false
+        return candidates.all { candidate ->
+            val path = normalizePath(candidate) ?: return@all false
+            scopes.any { path == it || path.startsWith(it + "/") }
         }
-        return false
     }
 
     /**
