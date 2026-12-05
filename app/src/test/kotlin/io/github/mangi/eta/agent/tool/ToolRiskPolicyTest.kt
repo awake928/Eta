@@ -121,6 +121,22 @@ class ToolRiskPolicyTest {
     }
 
     @Test
+    fun `代码里的箭头不算重定向`() {
+        // `->` 在 Kotlin、Python 里满地都是，被当成重定向会让每条写代码的命令都弹卡。
+        assertNull(command("terminal", "python3 -c \"print({'a': 1}['a'])\" # when { x -> y }"))
+        assertNull(command("terminal", "kotlinc a.kt  # fold: acc -> acc + 1"))
+    }
+
+    @Test
+    fun `注释开头不会被当成路径`() {
+        // `/**` 以斜杠开头，但它是注释不是路径；当成路径会让整条命令判成越界。
+        val risk = requireNotNull(
+            command("terminal", "rm -rf /data/local/tmp/eta/x && echo /** done */"),
+        )
+        assertTrue(risk.scoped)
+    }
+
+    @Test
     fun `正文宽松匹配：路径或目录名出现都算提到`() {
         val targets = listOf("/data/local/tmp/eta/build", "/data/local/tmp/eta/x.bin")
         assertEquals(emptyList<String>(), ToolRiskPolicy.missingFromNarrative(

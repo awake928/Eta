@@ -2416,6 +2416,7 @@ internal class AgentAppState(
                     toolName = event.name,
                     summary = event.summary,
                     notice = event.notice,
+                    actionLabel = ToolRiskPolicy.actionLabel(event.name).orEmpty(),
                 )
             }
 

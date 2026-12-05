@@ -61,7 +61,7 @@ internal object ToolRiskPolicy {
         CommandRule(Regex("""\breboot\b"""), "重启设备"),
         CommandRule(Regex("""\bmv\s+"""), "移动覆盖文件"),
         CommandRule(Regex("""\b(?:cp|install|tee)\s+"""), "覆盖文件"),
-        CommandRule(Regex("""[^0-9&]>{1,2}\s*\S"""), "覆盖文件"),
+        CommandRule(Regex("""(?:^|[\s;|&])>{1,2}\s*\S"""), "覆盖文件"),
     )
 
     /** 这些类别即使目标在自己的地盘内也要问一次。 */
@@ -135,10 +135,23 @@ internal object ToolRiskPolicy {
     private fun extractTargets(command: String): List<String> =
         command
             .split(Regex("""[\s|;&<>()"'`]+"""))
-            .filter { it.startsWith("/") || it.startsWith("~/") }
+            .filter(::looksLikePath)
             .map { it.trimEnd(',', ';', ')') }
             .filter { it.length > 1 }
             .distinct()
+
+    /**
+     * 只认真的像路径的片段。
+     *
+     * `/**` 这类注释开头、`//` 这类连续斜杠都不是路径，误当路径会让整条命令判成越界、
+     * 白白弹一次卡——写代码时几乎每条命令都带注释头，这个口子会天天误报。
+     */
+    private fun looksLikePath(token: String): Boolean {
+        if (token.startsWith("~/")) return token.length > 2
+        if (!token.startsWith("/") || token.length < 2) return false
+        val next = token[1]
+        return next.isLetterOrDigit() || next == '.' || next == '_' || next == '-' || next == '~'
+    }
 
     /**
      * 目标是否落在自己的地盘内。
@@ -173,4 +186,30 @@ internal object ToolRiskPolicy {
             }
         }
     }
+
+    /**
+     * 确认卡动作按钮上的动词。
+     *
+     * 按钮要回答「按下去会做什么」，所以写动作本身，不写「允许」这类系统话术；
+     * 类别是表里固定的一组词，映射不到时返回 null，由界面回退到通用文案。
+     */
+    fun actionLabel(category: String): String? = ActionLabels[category]
+
+    private val ActionLabels = mapOf(
+        "删除文件" to "删除",
+        "清空文件" to "清空",
+        "移动覆盖文件" to "覆盖",
+        "覆盖文件" to "覆盖",
+        "写入 App 私有区外的文件" to "写入",
+        "写入磁盘" to "写入",
+        "格式化分区" to "格式化",
+        "卸载应用" to "卸载",
+        "清除应用数据" to "清除",
+        "修改应用权限" to "修改",
+        "修改系统属性" to "修改",
+        "修改系统设置" to "修改",
+        "切换系统开关" to "切换",
+        "结束 Eta 进程" to "结束",
+        "重启设备" to "重启",
+    )
 }

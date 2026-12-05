@@ -136,6 +136,7 @@ internal fun PendingConfirmBar(
                 ConfirmActionButton(
                     text = confirmText,
                     onClick = onConfirm,
+                    primary = true,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -191,21 +192,31 @@ internal fun PendingConfirmBar(
     }
 }
 
-/** 确认卡里的一个动作按钮：42dp 高、平分一行，破坏性动作用 error 配色。 */
+/**
+ * 确认卡里的一个动作按钮：42dp 高、平分一行。
+ *
+ * 三档语义：破坏性动作用 error 红，正向主操作用 primary 蓝，取消这类次操作用中性灰。
+ * 主操作与次操作必须分开，否则两个按钮共用一套配色，看不出该按哪一个。
+ */
 @Composable
 private fun ConfirmActionButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     destructive: Boolean = false,
+    primary: Boolean = false,
 ) {
     val scheme = MiuixTheme.colorScheme
-    val background = if (destructive) {
-        scheme.error.copy(alpha = 0.16f)
-    } else {
-        scheme.onSurface.copy(alpha = 0.08f)
+    val background = when {
+        destructive -> scheme.error.copy(alpha = 0.16f)
+        primary -> scheme.primary.copy(alpha = 0.16f)
+        else -> scheme.onSurface.copy(alpha = 0.08f)
     }
-    val content = if (destructive) scheme.error else scheme.onSurface
+    val content = when {
+        destructive -> scheme.error
+        primary -> scheme.primary
+        else -> scheme.onSurface
+    }
     Box(
         modifier = modifier
             .height(42.dp)
