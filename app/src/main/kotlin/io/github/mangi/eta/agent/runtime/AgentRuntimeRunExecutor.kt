@@ -123,6 +123,14 @@ internal class AgentRuntimeRunExecutor(
         var cancelled = false
 
         /**
+         * 危险动作第一次因为「正文没交代影响范围」被退回时置位。
+         *
+         * 只退回一次：补了正文就正常弹卡，没补也不会无限来回，
+         * 否则模型每次都忘写正文就会卡死在同一个调用上。
+         */
+        var narrativeReturned = false
+
+        /**
          * 危险动作没人应答时记下类别。
          *
          * 异常要穿过工具批次的 catch（那里会把 Exception 转成 TOOL_ERROR），
@@ -421,6 +429,26 @@ internal class AgentRuntimeRunExecutor(
                 val risk = runCatching { ToolRiskPolicy.assess(call.name, callArgs) }.getOrNull()
                 val needsConfirm = (risk != null && !risk.scoped) ||
                     AgentToolRequirements.requiresConfirmation(call.name, confirmationTools())
+                // 危险动作的信息全在正文里，卡片只承载决定。正文一个字没提时先退回，
+                // 让模型把清单写出来再谈确认，避免用户面对一张不知道要动什么的卡。
+                if (risk != null && !risk.scoped && !narrativeReturned && risk.targets.isNotEmpty()) {
+                    val narrative = lastAssistantText(session)
+                    if (ToolRiskPolicy.missingFromNarrative(risk.targets, narrative).size == risk.targets.size) {
+                        narrativeReturned = true
+                        return@ToolExecutor AgentModelClient.ToolResult(
+                            JSONObject()
+                                .put("ok", false)
+                                .put("code", "NEED_NARRATIVE")
+                                .put(
+                                    "message",
+                                    "本次操作会影响 " + risk.targets.joinToString("、") +
+                                        "。请先用一条正文消息列出这些对象、说明要做什么，" +
+                                        "再重新发起同样的调用；卡片只承载决定，清单写在正文里。",
+                                )
+                                .toString(),
+                        )
+                    }
+                }
                 if (needsConfirm) {
                     // 同一 run 内一次只弹一张卡：并行工具批次同时要确认时，
                     // UI 只有一个待决槽位，不排队就会互相覆盖，落单的那张必然超时。
@@ -735,12 +763,16 @@ internal class AgentRuntimeRunExecutor(
      *
      * 拿不到正文时不做判断——宁可少一条提示，也不要让每张卡都挂着误报。
      */
-    private fun narrativeNotice(session: AgentRuntimeSession, risk: ToolRisk): String {
-        if (risk.targets.isEmpty()) return ""
-        val narrative = session.transcript
+    /** 最近一条助手段落的正文；正文是给用户看影响范围的唯一载体。 */
+    private fun lastAssistantText(session: AgentRuntimeSession): String =
+        session.transcript
             .lastOrNull { it.role == "assistant" && it.content.isNotBlank() }
             ?.content
             .orEmpty()
+
+    private fun narrativeNotice(session: AgentRuntimeSession, risk: ToolRisk): String {
+        if (risk.targets.isEmpty()) return ""
+        val narrative = lastAssistantText(session)
         if (narrative.isBlank()) return ""
         val missing = ToolRiskPolicy.missingFromNarrative(risk.targets, narrative)
         if (missing.isEmpty()) return ""
