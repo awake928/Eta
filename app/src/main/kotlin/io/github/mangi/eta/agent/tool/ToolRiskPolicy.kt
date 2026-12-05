@@ -22,14 +22,16 @@ internal data class ToolRisk(
  * 静态参数里没有这个信息，继续交给提示词。命中返回 [ToolRisk]，未命中返回 null 表示直接放行。
  *
  * 判定口径：
- * - 删除、移动覆盖类：目标全部落在 [OwnScopes] 之下且严格长于该前缀时豁免；等于前缀本身（如 `rm -rf /workspace`）不豁免。
+ * - 危险动词只在真正会被 shell 执行的部分里找；heredoc 正文是数据，不参与匹配。
+ * - 删除、移动覆盖类：目标全部落在 [ownScopes] 之下且严格长于该前缀时豁免；
+ *   等于前缀本身（如 `rm -rf /workspace`）不豁免。
  * - 卸载、写盘、改系统状态、自断类：一律不豁免。
  * - 目标里带 `..`、以 `~/` 开头或无法解析时按不豁免处理，宁可多问一次。
  */
 internal object ToolRiskPolicy {
 
     /** 自己的地盘：工作区、构建产物、App 私有目录。这些地方的日常清理不该变成确认噪音。 */
-    private val OwnScopes = listOf(
+    private val ownScopes = listOf(
         "/data/local/tmp/eta",
         "/workspace",
         "/data/user/0/io.github.mangi.eta",
@@ -39,10 +41,8 @@ internal object ToolRiskPolicy {
 
     private data class CommandRule(val pattern: Regex, val category: String)
 
-    /**
-     * 顺序有意义：先匹配到的类别即生效，越具体的规则排在越前面。
-     */
-    private val CommandRules = listOf(
+    /** 顺序有意义：先匹配到的类别即生效，越具体的规则排在越前面。 */
+    private val commandRules = listOf(
         CommandRule(Regex("""\bpm\s+uninstall\b"""), "卸载应用"),
         CommandRule(Regex("""\bcmd\s+package\s+uninstall\b"""), "卸载应用"),
         CommandRule(Regex("""\bpm\s+clear\b"""), "清除应用数据"),
@@ -65,7 +65,7 @@ internal object ToolRiskPolicy {
     )
 
     /** 这些类别即使目标在自己的地盘内也要问一次。 */
-    private val NeverScoped = setOf(
+    private val neverScoped = setOf(
         "卸载应用",
         "清除应用数据",
         "修改应用权限",
@@ -79,137 +79,16 @@ internal object ToolRiskPolicy {
     )
 
     /** 会写文件的工具：只判目标路径是否越出自己的地盘。 */
-    private val WritingFileTools = setOf(
-        "write_file",
-        "edit_file",
-    )
+    private val writingFileTools = setOf("write_file", "edit_file")
 
     /** 多个工具共用同一个 `command` 参数。 */
-    private val CommandTools = setOf(
-        "terminal",
-        "terminal_job",
-        "terminal_daemon",
-    )
+    private val commandTools = setOf("terminal", "terminal_job", "terminal_daemon")
 
-    fun assess(tool: String, arguments: JSONObject): ToolRisk? {
-        if (tool in CommandTools) return assessCommand(arguments.optString("command"))
-        if (tool in WritingFileTools) return assessWritePath(arguments.optString("path"))
-        return null
-    }
+    /** heredoc 正文：`<<'TAG'` 之后到行首 TAG 为止。 */
+    private val heredocBody = Regex("""<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?[\s\S]*?\n\1""")
 
-    /**
-     * 命令里一个绝对路径都没有时，动作范围由 cwd 决定，而 cwd 默认就是工作区，
-     * 所以按日常动作处理——否则 `mv a b`、`rm -rf *` 会把确认机制变成噪音源。
-     * 命令里带 `~/` 视为不可判定，走弹卡。
-     */
-    private fun assessCommand(command: String): ToolRisk? {
-        if (command.isBlank()) return null
-        // 只看真正会被 shell 执行的部分：heredoc 正文是数据（写文件、跑脚本时满屏都是），
-        // 拿它去匹配危险动词会让「改代码」变成天天弹卡。
-        val scanning = stripHeredoc(command)
-        val rule = CommandRules.firstOrNull { it.pattern.containsMatchIn(scanning) } ?: return null
-        val targets = extractTargets(command)
-        val scoped = rule.category !in NeverScoped &&
-            targets.all { isOwnScope(it) } &&
-            !scanning.contains("~/")
-        return ToolRisk(rule.category, targets, scoped)
-    }
-
-    /**
-     * 去掉 heredoc 正文，只留下真正会被执行的部分。
-     *
-     * `python3 - <<'PY'` 之后到结束标记之间全是数据，里面的 `rm -rf`、`/**`、`~/x`
-     * 都只是字符串内容，不该被当成动作。没有结束标记时原样返回，宁可按原文判。
-     */
-    private fun stripHeredoc(command: String): String =
-        HeredocBody.replace(command, " ")
-
-    private val HeredocBody = Regex("""<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?[\s\S]*?\n\1""")
-
-    /**
-     * 相对路径、`content://` 之类交给各自的工具边界处理，这里只看能解析的绝对路径。
-     */
-    private fun assessWritePath(path: String): ToolRisk? {
-        val target = path.trim().trim('"', '\'')
-        if (!target.startsWith("/")) return null
-        return ToolRisk(
-            category = "写入 App 私有区外的文件",
-            targets = listOf(target),
-            scoped = isOwnScope(target),
-        )
-    }
-
-    /**
-     * 从命令里捞出可能被动手的路径。
-     *
-     * 不用完整的 shell 解析：按空白和 shell 元字符切开，只保留以 `/` 开头的片段，
-     * 已经够覆盖 `rm -rf /a/b`、`>/data/x`、`find /a -delete` 这三种常见写法。
-     * 漏提取的后果是多问一次，不是漏问。
-     */
-    private fun extractTargets(command: String): List<String> =
-        command
-            .split(Regex("""[\s|;&<>()"'`]+"""))
-            .filter { looksLikePath(it) }
-            .map { it.trimEnd(',', ';', ')') }
-            .filter { it.length > 1 }
-            .distinct()
-
-    /**
-     * 只认真的像路径的片段。
-     *
-     * `/**` 这类注释开头、`//` 这类连续斜杠都不是路径，误当路径会让整条命令判成越界、
-     * 白白弹一次卡——写代码时几乎每条命令都带注释头，这个口子会天天误报。
-     */
-    private fun looksLikePath(token: String): Boolean {
-        if (token.startsWith("~/")) return token.length > 2
-        if (!token.startsWith("/") || token.length < 2) return false
-        val next = token[1]
-        return next.isLetterOrDigit() || next == '.' || next == '_' || next == '-' || next == '~'
-    }
-
-    /**
-     * 目标是否落在自己的地盘内。
-     *
-     * 要求严格长于前缀：`rm -rf /workspace/build` 算日常，`rm -rf /workspace` 不算——
-     * 后者会把工作区连同临时产物一起带走，值得停一下。
-     */
-    private fun isOwnScope(target: String): Boolean {
-        if (target.contains("..")) return false
-        val path = target.trimEnd('/')
-        if (path.isEmpty()) return false
-        return OwnScopes.any { scope -> path.startsWith("$scope/") }
-    }
-
-    /**
-     * 正文里有没有如实列出这次动作的影响范围。
-     *
-     * 只做宽松匹配：路径整体出现，或它的父目录名出现，都算提到过。
-     * 模型写「整个 build 目录」而不是逐条列路径时不该被判成没说明。
-     *
-     * 返回没被提到的目标；空表示正文已经覆盖。
-     */
-    fun missingFromNarrative(targets: List<String>, narrative: String): List<String> {
-        if (narrative.isBlank()) return targets
-        return targets.filterNot { target ->
-            val trimmed = target.trimEnd('/')
-            if (narrative.contains(trimmed)) {
-                true
-            } else {
-                val leaf = trimmed.substringAfterLast('/')
-                leaf.isNotBlank() && narrative.contains(leaf)
-            }
-        }
-    }
-
-    /**
-     * 确认卡动作按钮上的动词。
-     *
-     * 按钮要回答「按下去会做什么」，所以写动作本身，不写「允许」这类系统话术；
-     * 类别是表里固定的一组词，映射不到时返回 null，由界面回退到通用文案。
-     */
-    fun actionLabel(category: String): String? = ActionLabels[category]
-
-    private val ActionLabels = mapOf(
+    /** 动作按钮上的动词。按钮回答「按下去会做什么」，所以写动作本身。 */
+    private val actionLabels = mapOf(
         "删除文件" to "删除",
         "清空文件" to "清空",
         "移动覆盖文件" to "覆盖",
@@ -226,4 +105,127 @@ internal object ToolRiskPolicy {
         "结束 Eta 进程" to "结束",
         "重启设备" to "重启",
     )
+
+    fun assess(tool: String, arguments: JSONObject): ToolRisk? = when {
+        tool in commandTools -> assessCommand(arguments.optString("command"))
+        tool in writingFileTools -> assessWritePath(arguments.optString("path"))
+        else -> null
+    }
+
+    /**
+     * 确认卡动作按钮上的动词。
+     *
+     * 类别是表里固定的一组词，映射不到时返回 null，由界面回退到通用文案。
+     */
+    fun actionLabel(category: String): String? = actionLabels[category]
+
+    /**
+     * 正文里有没有如实列出这次动作的影响范围。
+     *
+     * 只做宽松匹配：路径整体出现，或它的父目录名出现，都算提到过。
+     * 模型写「整个 build 目录」而不是逐条列路径时不该被判成没说明。
+     *
+     * 返回没被提到的目标；空表示正文已经覆盖。
+     */
+    fun missingFromNarrative(targets: List<String>, narrative: String): List<String> {
+        if (narrative.isBlank()) return targets
+        val missing = mutableListOf<String>()
+        for (target in targets) {
+            val trimmed = target.trimEnd('/')
+            val mentioned = narrative.contains(trimmed) ||
+                narrative.contains(trimmed.substringAfterLast('/'))
+            if (!mentioned) missing.add(target)
+        }
+        return missing
+    }
+
+    private fun assessCommand(command: String): ToolRisk? {
+        if (command.isBlank()) return null
+        // 只看真正会被 shell 执行的部分：heredoc 正文是数据（写文件、跑脚本时满屏都是），
+        // 拿它去匹配危险动词会让「改代码」变成天天弹卡。
+        val scanning = stripHeredoc(command)
+        val rule = commandRules.firstOrNull { it.pattern.containsMatchIn(scanning) } ?: return null
+        val targets = extractTargets(command)
+        val scoped = rule.category !in neverScoped &&
+            allOwnScope(targets) &&
+            !scanning.contains("~/")
+        return ToolRisk(rule.category, targets, scoped)
+    }
+
+    /**
+     * 相对路径、`content://` 之类交给各自的工具边界处理，这里只看能解析的绝对路径。
+     */
+    private fun assessWritePath(path: String): ToolRisk? {
+        val target = path.trim().trim('"', '\'')
+        if (!target.startsWith("/")) return null
+        return ToolRisk(
+            category = "写入 App 私有区外的文件",
+            targets = listOf(target),
+            scoped = isOwnScope(target),
+        )
+    }
+
+    /**
+     * 去掉 heredoc 正文，只留下真正会被执行的部分。
+     *
+     * `python3 - <<'PY'` 之后到结束标记之间全是数据，里面的 `rm -rf`、注释头、`~/x`
+     * 都只是字符串内容，不该被当成动作。没有结束标记时原样返回，宁可按原文判。
+     */
+    private fun stripHeredoc(command: String): String = heredocBody.replace(command, " ")
+
+    /**
+     * 从命令里捞出可能被动手的路径。
+     *
+     * 不用完整的 shell 解析：按空白和 shell 元字符切开，只保留像路径的片段，
+     * 已经够覆盖 `rm -rf /a/b`、重定向到 `/data/x`、`find /a -delete` 这几种常见写法。
+     * 漏提取的后果是多问一次，不是漏问。
+     */
+    private fun extractTargets(command: String): List<String> {
+        val result = mutableListOf<String>()
+        for (raw in command.split(tokenSeparators)) {
+            if (!looksLikePath(raw)) continue
+            val target = raw.trimEnd(',', ';', ')')
+            if (target.length > 1 && result.none { it == target }) result.add(target)
+        }
+        return result
+    }
+
+    /**
+     * 只认真的像路径的片段。
+     *
+     * `/**` 这类注释开头、`//` 这类连续斜杠都不是路径，误当路径会让整条命令判成越界、
+     * 白白弹一次卡——写代码时几乎每条命令都带注释头，这个口子会天天误报。
+     */
+    private fun looksLikePath(token: String): Boolean {
+        if (token.startsWith("~/")) return token.length > 2
+        if (!token.startsWith("/") || token.length < 2) return false
+        val next = token[1]
+        return next.isLetterOrDigit() || next == '.' || next == '_' || next == '-' || next == '~'
+    }
+
+    /**
+     * 目标是否全部落在自己的地盘内。
+     *
+     * 要求严格长于前缀：`rm -rf /workspace/build` 算日常，`rm -rf /workspace` 不算——
+     * 后者会把工作区连同临时产物一起带走，值得停一下。空目标列表视为日常动作，
+     * 因为命令里没有绝对路径时动作范围由 cwd 决定，而 cwd 默认就是工作区。
+     */
+    private fun allOwnScope(targets: List<String>): Boolean {
+        for (target in targets) {
+            if (!isOwnScope(target)) return false
+        }
+        return true
+    }
+
+    private fun isOwnScope(target: String): Boolean {
+        if (target.contains("..")) return false
+        val path = target.trimEnd('/')
+        if (path.isEmpty()) return false
+        for (scope in ownScopes) {
+            if (path.startsWith(scope + "/")) return true
+        }
+        return false
+    }
+
+    private val tokenSeparators = Regex("""[\s|;&<>()"'`]+""")
 }
