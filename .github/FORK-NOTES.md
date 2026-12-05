@@ -71,7 +71,10 @@ git merge upstream/main
 
 ## 已知的既有失败（与出包无关）
 
-`unit-tests.yml`（push 到 main 触发，跑 lint + 全量单测）与出包链路无关，红了不影响 APK。历史失败两类：
+`unit-tests.yml`（**只手动派发**，跑 lint + 全量单测）与出包链路无关，红了不影响 APK。
+之前它挂 `push: branches: [main]`，每次推送都派生一条必然失败的 run，还会发失败邮件；
+加上基线里 6 条语音面板时序用例长期 flaky，红 run 一多就没人看了，所以改成只手动跑。
+历史失败两类：
 
 - 断言过期：`AgentPromptBuilderTest` 里 26 条「系统提示必须包含某句原文」的断言，改提示词就会失配。已修 `:141`（改为断言记忆章节按 `enabled` 门控）。
 - flaky：`AgentAppStateConversationLoadingTest:145`（`repeatedPrefetchRequestsLoadOnlyOnePage`），10 次并发预取后断言消息数正好 256，对时序敏感，偶发失败。
