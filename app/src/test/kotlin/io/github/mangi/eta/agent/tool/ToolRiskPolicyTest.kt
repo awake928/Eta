@@ -262,4 +262,94 @@ class ToolRiskPolicyTest {
         assertEquals(targets, ToolRiskPolicy.missingFromNarrative(targets, "清理一下临时文件"))
         assertEquals(targets, ToolRiskPolicy.missingFromNarrative(targets, ""))
     }
+
+    // ---- 覆盖、写入类改判禁区之后的口径 ----
+
+    @Test
+    fun `覆盖类只在落进禁区时问`() {
+        // 从下载目录取素材、往下载目录导成品，是这类工作的固定动作。
+        assertTrue(requireNotNull(command("terminal", "cp /sdcard/Download/app.apk /workspace/apk-out/")).scoped)
+        assertTrue(
+            requireNotNull(
+                command("terminal", "cp /workspace/signed/a.apk /storage/emulated/0/Download/"),
+            ).scoped,
+        )
+        assertFalse(requireNotNull(command("terminal", "cp /workspace/hosts /system/etc/hosts")).scoped)
+        assertFalse(requireNotNull(command("terminal", "cp /workspace/a.jpg /sdcard/DCIM/")).scoped)
+        assertFalse(requireNotNull(command("terminal", "cp /workspace/x /data/data/com.other.app/")).scoped)
+    }
+
+    @Test
+    fun `重定向到伪文件系统不算动手`() {
+        // 诊断命令几乎句句带 > /dev/null，把它当目标会让每条命令都弹一次。
+        assertTrue(requireNotNull(command("terminal", "java -jar t.jar d x.apk -o y > /dev/null")).scoped)
+        assertTrue(requireNotNull(command("terminal", "bash build.sh > /tmp/build.log 2>&1")).scoped)
+        assertFalse(requireNotNull(command("terminal", "echo x > /system/etc/hosts")).scoped)
+    }
+
+    @Test
+    fun `删除类仍按地盘白名单判`() {
+        // 覆盖放宽，删除不放宽：删用户目录里的东西照样问。
+        assertTrue(requireNotNull(command("terminal", "rm -rf /data/local/tmp/build")).scoped)
+        assertTrue(requireNotNull(command("terminal", "rm -rf /tmp/apk-out")).scoped)
+        assertFalse(requireNotNull(command("terminal", "rm -f /sdcard/Download/old.apk")).scoped)
+        assertFalse(requireNotNull(command("terminal", "rm -rf /data")).scoped)
+    }
+
+    @Test
+    fun `家目录只放行构建缓存`() {
+        assertTrue(requireNotNull(command("terminal", "rm -rf ~/.gradle/caches")).scoped)
+        assertTrue(requireNotNull(command("terminal", "rm -rf /root/.cache/pip")).scoped)
+        // Home 本身与其它子目录仍然要问，包括只有波浪号没斜杠的写法。
+        assertFalse(requireNotNull(command("terminal", "rm -rf ~")).scoped)
+        assertFalse(requireNotNull(command("terminal", "rm -rf ~/downloads")).scoped)
+    }
+
+    @Test
+    fun `往系统目录放可执行文件要问`() {
+        assertFalse(
+            requireNotNull(
+                command("terminal", "install -m 755 /workspace/bin/mytool /usr/local/bin/mytool"),
+            ).scoped,
+        )
+        assertFalse(
+            requireNotNull(
+                command("terminal", "ln -sf /workspace/bin/mytool /system/bin/mytool"),
+            ).scoped,
+        )
+        assertTrue(
+            requireNotNull(
+                command("terminal", "ln -sf /workspace/bin/mytool /workspace/bin/tool"),
+            ).scoped,
+        )
+    }
+
+    @Test
+    fun `系统设置只对影响面大的键和 op 发问`() {
+        assertNull(command("terminal", "pm grant com.example android.permission.CAMERA"))
+        assertNull(command("terminal", "settings put global window_animation_scale 0.5"))
+        assertNull(command("terminal", "appops set com.example VIBRATE allow"))
+        assertFalse(requireNotNull(command("terminal", "settings put global airplane_mode_on 1")).scoped)
+        assertFalse(
+            requireNotNull(command("terminal", "appops set com.example SYSTEM_ALERT_WINDOW allow")).scoped,
+        )
+    }
+
+    @Test
+    fun `日常拆包打包流程整套不打扰`() {
+        // 一组真实的上手流程：解包、改、回编译、签名、导出、清临时。
+        val script = listOf(
+            "cd /workspace && rm -rf apk-out && mkdir -p apk-out",
+            "cp /sdcard/Download/app.apk /workspace/apk-out/",
+            "java -jar /workspace/bin/apktool.jar d -f /workspace/apk-out/app.apk -o /workspace/apk-out/src",
+            "java -jar /workspace/bin/apktool.jar b /workspace/apk-out/src -o /workspace/apk-out/out.apk",
+            "java -jar /workspace/sdk/uber-apk-signer-1.3.0.jar --apks /workspace/signed",
+            "cp /workspace/apk-out/out.apk /storage/emulated/0/Download/",
+            "rm -rf /tmp/apk-out 2>/dev/null",
+        )
+        for (line in script) {
+            val risk = ToolRiskPolicy.assess("terminal", JSONObject().put("command", line))
+            assertTrue("应放行：$line（判成 ${risk?.category}）", risk == null || risk.scoped)
+        }
+    }
 }

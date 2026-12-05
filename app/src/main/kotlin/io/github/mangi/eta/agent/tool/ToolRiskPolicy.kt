@@ -8,7 +8,7 @@ import org.json.JSONObject
  *
  * [category] 是给用户看的动作类别；[targets] 是这次调用会动到的对象（路径、包名），
  * 既用于判断是否落在自己的地盘内，也用于核对正文有没有如实列出清单；
- * [scoped] 为 true 表示目标全部在自己的地盘里，属于日常动作，不打扰用户。
+ * [scoped] 为 true 表示这次动作落在日常范围内，属于日常动作，不打扰用户。
  */
 internal data class ToolRisk(
     val category: String,
@@ -22,29 +22,104 @@ internal data class ToolRisk(
  * 只判「动作是什么、会动到哪」，不判「该不该做」——后者取决于用户意图和上下文，
  * 静态参数里没有这个信息，继续交给提示词。命中返回 [ToolRisk]，未命中返回 null 表示直接放行。
  *
- * 判定口径：
- * - 危险动词只在真正会被 shell 执行的部分里找；heredoc 正文是数据，不参与匹配。
- * - 删除、移动覆盖类：目标全部落在 [ownScopes] 之下且严格长于该前缀时豁免；
- *   等于前缀本身（如 `rm -rf /workspace`）不豁免。
- * - 卸载、写盘、改系统状态、自断类：一律不豁免。
+ * 判定口径（按代价分档，而不是一律从严）：
+ * - 删除、清空：不可逆，用白名单。目标必须落在 [deleteAnchors] 之下才豁免。
+ * - 覆盖、移动、写文件：可再生成或有原件，用黑名单。只有落到 [forbiddenPrefixes]
+ *   或 [shallowProtected] 才问，其余放行。
+ * - 卸载、清数据、改系统状态、自断、写盘：动作本身就是要问的东西，一律不豁免。
+ * - 危险动词只在真正会被 shell 执行的部分里找；heredoc 正文和引号内容是数据。
  * - 目标里带 `..`、以 `~/` 开头或无法解析时按不豁免处理，宁可多问一次。
  */
 internal object ToolRiskPolicy {
 
     /**
-     * 自己的地盘：工作区、构建产物、App 私有目录。这些地方的日常清理不该变成确认噪音。
+     * 自己的地盘：日常清理与日常写入的落点。
      *
      * 包名取编译期常量，debug 变体或改名时自动跟随；Linux 环境的两条只是默认值，
      * 运行时会用实际工作区与共享挂载目录补充——换设备、换挂载点都不必改代码。
      */
     private val ownScopes: List<String> = buildList {
         add("/workspace")
+        // 工作区在宿主侧的 bind mount 端点，和 /workspace 是同一个目录。
         add("/data/local/tmp/eta")
+        // Android 的公共临时区：解包、试装、搬 APK 都落在这里，做包的日常落点。
+        add("/data/local/tmp")
+        // Linux 环境自己的临时区，构建中间物基本只在这三处。
+        add("/tmp")
+        add("/var/tmp")
+        add("/dev/shm")
         val pkg = BuildConfig.APPLICATION_ID
         add("/data/user/0/" + pkg)
         add("/data/data/" + pkg)
         add("/storage/emulated/0/Android/data/" + pkg)
+        add("/sdcard/Android/data/" + pkg)
     }
+
+    /**
+     * Home 下由工具自己生成的构建缓存。
+     *
+     * gradle、pip、npm、cargo 的缓存全在 Home 里，不放进白名单的话，每清一次缓存都要确认一次；
+     * 整个 Home 不进白名单，`.ssh`、`downloads`、Home 本身仍要问。
+     */
+    private val homeCacheEntries = listOf(
+        ".gradle", ".m2", ".cache", ".npm", ".cargo", ".rustup", ".local",
+        ".android", ".pub-cache", ".config", ".tmp",
+    )
+
+    /** `~` 展开成绝对路径时尝试的 Home：Linux root 身份与 App 自己的私有区。 */
+    private val homePrefixes: List<String> = buildList {
+        add("/root")
+        val pkg = BuildConfig.APPLICATION_ID
+        add("/data/user/0/" + pkg)
+        add("/data/data/" + pkg)
+    }
+
+    private val homeScopes: List<String> = buildList {
+        for (home in homePrefixes) {
+            for (entry in homeCacheEntries) add(home + "/" + entry)
+        }
+    }
+
+    /** 可删范围：删除、清空类只在这张表下豁免。要求严格长于前缀，`rm -rf /workspace` 仍要问。 */
+    private val deleteAnchors: List<String> = ownScopes + homeScopes
+
+    /**
+     * 禁区前缀：覆盖、移动、写文件落到这里面要问一次。
+     *
+     * 这里只放「不该由 Agent 随手改」的地方：系统分区、别的应用私有数据、用户媒体、
+     * 模块与系统库。自己的地盘优先，命中 [ownScopes] 时直接放行。
+     */
+    private val forbiddenPrefixes: List<String> = listOf(
+        "/system", "/vendor", "/product", "/system_ext", "/odm", "/apex",
+        "/boot", "/metadata", "/persist", "/efs", "/firmware",
+        // Linux 环境里的系统目录：往这里装东西等于改命令解析结果。
+        "/usr", "/etc", "/bin", "/sbin",
+        "/data/data", "/data/user", "/data/app", "/data/system", "/data/misc",
+        "/data/adb", "/data/media",
+        "/storage/emulated/0/Android/data", "/storage/emulated/0/Android/obb",
+        "/sdcard/Android/data", "/sdcard/Android/obb", "/sdcard/Android/media",
+        "/sdcard/DCIM", "/sdcard/Pictures", "/sdcard/Movies", "/sdcard/Music",
+        "/sdcard/Documents",
+    )
+
+    /**
+     * 挂载点与根级目录：覆盖、写入落到这里要问。
+     *
+     * 比逐个枚举更耐漏：`cp x /data`、`cp x /storage/emulated/0` 这类动作
+     * 不写进禁区表也能拦住。日常落点（`/workspace`、`/tmp`、`/data/local/tmp`）不在表里。
+     */
+    private val shallowProtected = setOf(
+        "/", "/data", "/data/app", "/data/local", "/data/system", "/data/misc",
+        "/dev", "/proc", "/sys", "/mnt", "/storage", "/storage/emulated",
+        "/storage/emulated/0", "/sdcard", "/root", "/usr", "/etc", "/bin", "/sbin",
+        "/boot", "/persist", "/efs",
+    )
+
+    /** 伪文件系统：写它们不落盘，也不代表动了哪个文件。 */
+    private val deviceTargets = setOf(
+        "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty",
+        "/dev/zero", "/dev/random", "/dev/urandom",
+    )
 
     private data class CommandRule(val pattern: Regex, val category: String)
 
@@ -53,8 +128,17 @@ internal object ToolRiskPolicy {
         CommandRule(Regex("""\bpm\s+uninstall\b"""), "卸载应用"),
         CommandRule(Regex("""\bcmd\s+package\s+uninstall\b"""), "卸载应用"),
         CommandRule(Regex("""\bpm\s+clear\b"""), "清除应用数据"),
-        CommandRule(Regex("""\bpm\s+(?:disable|enable|grant|revoke|reset-permissions)\b"""), "修改应用权限"),
-        CommandRule(Regex("""\bappops\s+set\b"""), "修改应用权限"),
+        // grant 可逆、调试常用，不在此列；撤销与禁用才动能力。
+        CommandRule(Regex("""\bpm\s+(?:disable|enable|revoke|reset-permissions)\b"""), "修改应用权限"),
+        // 只对影响面大的 op 弹：媒体、悬浮窗、后台运行、用量统计、精确闹钟。
+        CommandRule(
+            Regex(
+                """\bappops\s+set\b[^|;]*\b(?:MANAGE_EXTERNAL_STORAGE|SYSTEM_ALERT_WINDOW|"""" +
+                    """RUN_IN_BACKGROUND|RUN_ANY_IN_BACKGROUND|GET_USAGE_STATS|PACKAGE_USAGE_STATS|"""" +
+                    """SCHEDULE_EXACT_ALARM|READ_SMS|READ_CALL_LOG|READ_CONTACTS|ACCESS_FINE_LOCATION)\b""",
+            ),
+            "修改应用权限",
+        ),
         CommandRule(Regex("""\bfind\b[^|;]*-delete\b"""), "删除文件"),
         CommandRule(Regex("""\bxargs\s+rm\b"""), "删除文件"),
         CommandRule(Regex("""\brm\s+"""), "删除文件"),
@@ -62,10 +146,21 @@ internal object ToolRiskPolicy {
         CommandRule(Regex("""\bdd\s+if="""), "写入磁盘"),
         CommandRule(Regex("""\bmkfs\."""), "格式化分区"),
         CommandRule(Regex("""\bsetprop\b"""), "修改系统属性"),
-        CommandRule(Regex("""\bsettings\s+(?:put|delete)\b"""), "修改系统设置"),
+        // secure 命名空间整体算高危；global、system 只挑影响面大的键。
+        CommandRule(Regex("""\bsettings\s+(?:put|delete)\s+secure\b"""), "修改系统设置"),
+        CommandRule(
+            Regex(
+                """\bsettings\s+(?:put|delete)\s+\w+\s+(?:airplane_mode_on|adb_enabled|"""" +
+                    """development_settings_enabled|policy_control|user_setup_complete|"""" +
+                    """device_provisioned|http_proxy|global_http_proxy_host|stay_on_while_plugged_in|"""" +
+                    """accessibility_\w+)\b""",
+            ),
+            "修改系统设置",
+        ),
         CommandRule(Regex("""\bsvc\s+(?:power|data|wifi|usb)\b"""), "切换系统开关"),
         CommandRule(Regex("""\b(?:kill|am\s+force-stop)\b[^|;]*mangi"""), "结束 Eta 进程"),
         CommandRule(Regex("""\breboot\b"""), "重启设备"),
+        CommandRule(Regex("""\bln\s+"""), "移动覆盖文件"),
         CommandRule(Regex("""\bmv\s+"""), "移动覆盖文件"),
         CommandRule(Regex("""\b(?:cp|install|tee)\s+"""), "覆盖文件"),
         CommandRule(Regex("""(?:^|[\s;|&])>{1,2}\s*\S"""), "覆盖文件"),
@@ -85,7 +180,13 @@ internal object ToolRiskPolicy {
         "重启设备",
     )
 
-    /** 会写文件的工具：只判目标路径是否越出自己的地盘。 */
+    /** 不可逆，用 [deleteAnchors] 白名单判。 */
+    private val deleteCategories = setOf("删除文件", "清空文件")
+
+    /** 有原件或有可再生的产物，用禁区黑名单判。 */
+    private val overwriteCategories = setOf("覆盖文件", "移动覆盖文件")
+
+    /** 会写文件的工具：只判目标路径是否落进禁区。 */
     private val writingFileTools = setOf("write_file", "edit_file")
 
     /** 多个工具共用同一个 `command` 参数。 */
@@ -119,7 +220,7 @@ internal object ToolRiskPolicy {
         "清空文件" to "清空",
         "移动覆盖文件" to "覆盖",
         "覆盖文件" to "覆盖",
-        "写入 App 私有区外的文件" to "写入",
+        "写入敏感目录" to "写入",
         "写入磁盘" to "写入",
         "格式化分区" to "格式化",
         "卸载应用" to "卸载",
@@ -143,21 +244,24 @@ internal object ToolRiskPolicy {
         arguments: JSONObject,
         extraScopes: List<String> = emptyList(),
     ): ToolRisk? {
-        val scopes = resolveScopes(extraScopes)
+        // 写入侧用自己的地盘判禁区，删除侧还要加上 Home 缓存这类可删范围。
+        val scopes = resolveScopes(ownScopes, extraScopes)
+        val anchors = resolveScopes(deleteAnchors, extraScopes)
         return when {
             tool in commandTools -> assessCommand(
                 command = arguments.optString("command"),
                 declaredCwd = arguments.optString("cwd"),
                 scopes = scopes,
+                anchors = anchors,
             )
             tool in writingFileTools -> assessWritePath(arguments.optString("path"), scopes)
             else -> null
         }
     }
 
-    private fun resolveScopes(extra: List<String>): List<String> {
-        if (extra.isEmpty()) return ownScopes
-        val merged = ownScopes.toMutableList()
+    private fun resolveScopes(base: List<String>, extra: List<String>): List<String> {
+        if (extra.isEmpty()) return base
+        val merged = base.toMutableList()
         for (raw in extra) {
             val path = raw.trim().trimEnd('/')
             if (path.startsWith("/") && merged.none { it == path }) merged.add(path)
@@ -192,7 +296,12 @@ internal object ToolRiskPolicy {
         return missing
     }
 
-    private fun assessCommand(command: String, declaredCwd: String, scopes: List<String>): ToolRisk? {
+    private fun assessCommand(
+        command: String,
+        declaredCwd: String,
+        scopes: List<String>,
+        anchors: List<String>,
+    ): ToolRisk? {
         if (command.isBlank()) return null
         // 只看真正会被执行的部分：heredoc 正文和引号内容都是数据。
         // 写文件、跑脚本、grep 危险字样时那里满屏都是 rm、重定向、注释头，
@@ -201,30 +310,38 @@ internal object ToolRiskPolicy {
         val rule = commandRules.firstOrNull { it.pattern.containsMatchIn(scanning) } ?: return null
         // 目标只从动手命令的参数里取，只读引用（ls、cat、grep）不参与。
         val targets = extractTargets(command)
-        // 工作目录不算被动目标，但它决定相对路径落在哪里：切进白名单外的目录再按相对路径删，
-        // 实际动的是外面的东西。所以目录本身也参与豁免判断，且允许等于白名单根目录。
+        // 工作目录不算被动目标，但它决定相对路径落在哪里：切进禁区再按相对路径写，
+        // 实际动的是禁里的东西。所以目录本身也参与判断，但不要求严格长于前缀。
         val workingDirs = buildList {
             val cwd = declaredCwd.trim()
             if (cwd.isNotEmpty()) add(cwd)
             addAll(extractCdTargets(command))
         }
-        val scoped = rule.category !in neverScoped &&
-            allOwnScope(targets, scopes) &&
-            workingDirs.all { isOwnScopeOrSelf(it, scopes) } &&
-            !scanning.contains("~/")
+        val scoped = when {
+            rule.category in neverScoped -> false
+            rule.category in deleteCategories ->
+                allAnchored(targets, anchors) && workingDirs.all { isAnchoredOrSelf(it, anchors) }
+            rule.category in overwriteCategories ->
+                targets.none { hitsForbidden(it, scopes) } &&
+                    workingDirs.none { hitsForbidden(it, scopes) }
+            else -> false
+        }
         return ToolRisk(rule.category, targets, scoped)
     }
 
     /**
-     * 相对路径、`content://` 之类交给各自的工具边界处理，这里只看能解析的绝对路径。
+     * 写文件工具的目标。
+     *
+     * 写盘失败由文件系统兜底，这里只拦「落到禁区」的情况：系统分区、别的应用私有区、
+     * 用户媒体。写工作区、临时区、共享挂载一律放行，不再逐次确认。
      */
     private fun assessWritePath(path: String, scopes: List<String>): ToolRisk? {
         val target = path.trim().trim('"', '\'')
-        if (!target.startsWith("/")) return null
+        if (!target.startsWith("/") && !target.startsWith("~") && !target.startsWith("\$HOME")) return null
         return ToolRisk(
-            category = "写入 App 私有区外的文件",
+            category = "写入敏感目录",
             targets = listOf(target),
-            scoped = isOwnScope(target, scopes),
+            scoped = !hitsForbidden(target, scopes),
         )
     }
 
@@ -243,7 +360,6 @@ internal object ToolRiskPolicy {
      * 只用于危险动词匹配，提取目标路径时仍看全文，避免丢掉带空格的路径。
      */
     private fun stripQuoted(command: String): String = quotedBody.replace(command, "\"\"")
-
 
     /**
      * 从命令里捞出这次真正会被动手的路径。
@@ -285,69 +401,117 @@ internal object ToolRiskPolicy {
             val raw = match.groupValues[1].trim('"', '\'', ',', ';', ')', '(')
             // 这里不要求「像路径」的完整形态：`cd /` 只有一个斜杠，
             // 正是最该拦的那种，不能被长度规则漏掉。
-            if ((raw.startsWith("/") || raw.startsWith("~/")) && result.none { it == raw }) {
-                result.add(raw)
+            if (isHomeForm(raw) || raw.startsWith("/")) {
+                if (result.none { it == raw }) result.add(raw)
             }
         }
         return result
     }
 
+    /** `~`、`~/x`、`$HOME`、`$HOME/x` 这几种写法。 */
+    private fun isHomeForm(token: String): Boolean =
+        token == "~" || token.startsWith("~/") ||
+            token == "\$HOME" || token.startsWith("\$HOME/") ||
+            token == "\${HOME}" || token.startsWith("\${HOME}/")
+
     /**
-     * 工作目录是否在自己的地盘内（允许等于白名单根目录）。
+     * 把 `~`、`$HOME` 展开成候选绝对路径。
      *
-     * 和被动目标的判断差这一点：`cd /workspace` 是正常操作，
-     * 而 `rm -rf /workspace` 会把工作区本身带走，两者的严格程度不同。
+     * 身份可能是 Linux 的 root，也可能是 App 自己，两边的 Home 不同，
+     * 所以展开成多个候选，只要有一个落在自己的地盘里就算自家动作。
      */
-    private fun isOwnScopeOrSelf(target: String, scopes: List<String>): Boolean {
-        if (target.contains("..")) return false
-        val path = target.trimEnd('/')
-        if (path.isEmpty()) return false
-        for (scope in scopes) {
-            if (path == scope || path.startsWith(scope + "/")) return true
+    private fun expandHome(target: String): List<String> {
+        val raw = target.trim()
+        val rest = when {
+            raw == "~" -> ""
+            raw.startsWith("~/") -> raw.removePrefix("~")
+            raw == "\$HOME" -> ""
+            raw.startsWith("\$HOME/") -> raw.removePrefix("\$HOME")
+            raw == "\${HOME}" -> ""
+            raw.startsWith("\${HOME}/") -> raw.removePrefix("\${HOME}")
+            else -> return listOf(raw)
+        }
+        return homePrefixes.map { home -> home + rest }
+    }
+
+    /** 折叠重复斜杠并去掉尾部斜杠；含 `..` 时返回 null，表示无法安全解析。 */
+    private fun normalizePath(path: String): String? {
+        if (path.contains("..")) return null
+        val collapsed = path.replace(Regex("""/+"""), "/")
+        val trimmed = collapsed.trimEnd('/')
+        return trimmed.ifEmpty { "/" }
+    }
+
+    /** 删除、清空类：目标必须落在可删范围之内，且严格长于锚点前缀。 */
+    private fun isAnchored(target: String, scopes: List<String>): Boolean {
+        for (candidate in expandHome(target)) {
+            val path = normalizePath(candidate) ?: return false
+            if (scopes.any { path.startsWith(it + "/") }) return true
         }
         return false
     }
 
+    /** 工作目录是否在可删范围内（允许等于锚点根目录）。 */
+    private fun isAnchoredOrSelf(target: String, scopes: List<String>): Boolean {
+        for (candidate in expandHome(target)) {
+            val path = normalizePath(candidate) ?: return false
+            if (scopes.any { path == it || path.startsWith(it + "/") }) return true
+        }
+        return false
+    }
+
+    /**
+     * 覆盖、移动、写文件类：目标是否落进禁区。
+     *
+     * 自己的地盘优先：工作区、临时区、App 私有区里写什么都不算越界。
+     * 其次是挂载点与根级目录，最后才是禁区前缀。
+     */
+    private fun hitsForbidden(target: String, scopes: List<String>): Boolean {
+        val candidates = expandHome(target)
+        if (candidates.isEmpty()) return true
+        return candidates.all { candidate ->
+            val path = normalizePath(candidate) ?: return@all true
+            when {
+                scopes.any { path.startsWith(it + "/") } -> false
+                path in shallowProtected -> true
+                else -> forbiddenPrefixes.any { path == it || path.startsWith(it + "/") }
+            }
+        }
+    }
+
     private fun addTarget(result: MutableList<String>, raw: String) {
         val token = raw.trim('"', '\'', ',', ';', ')', '(')
+        if (token.isEmpty() || isDeviceTarget(token)) return
         if (!looksLikePath(token)) return
-        if (token.length > 1 && result.none { it == token }) result.add(token)
+        // `~` 只有一个字符，但它会把整个 Home 带走，不能按长度挡掉。
+        if (result.none { it == token }) result.add(token)
     }
+
+    /** 伪文件系统与设备号：写它们不落盘，也不代表动了哪个文件。 */
+    private fun isDeviceTarget(token: String): Boolean =
+        token in deviceTargets ||
+            token.startsWith("/proc/") || token.startsWith("/sys/") || token.startsWith("/dev/fd/")
 
     /**
      * 只认真的像路径的片段。
      *
      * 注释开头（斜杠加星号）、`//` 这类连续斜杠都不是路径，误当路径会让整条命令判成越界、
      * 白白弹一次卡——写代码时几乎每条命令都带注释头，这个口子会天天误报。
+     *
+     * `~` 单独也算一种目标：`rm -rf ~` 会把整个 Home 带走，不能因为「不像路径」放过。
      */
     private fun looksLikePath(token: String): Boolean {
-        if (token.startsWith("~/")) return token.length > 2
+        if (isHomeForm(token)) return token.length > 1 || token == "~"
         if (!token.startsWith("/") || token.length < 2) return false
         val next = token[1]
         return next.isLetterOrDigit() || next == '.' || next == '_' || next == '-' || next == '~'
     }
 
-    /**
-     * 目标是否全部落在自己的地盘内。
-     *
-     * 要求严格长于前缀：`rm -rf /workspace/build` 算日常，`rm -rf /workspace` 不算——
-     * 后者会把工作区连同临时产物一起带走，值得停一下。空目标列表视为日常动作，
-     * 因为命令里没有绝对路径时动作范围由 cwd 决定，而 cwd 默认就是工作区。
-     */
-    private fun allOwnScope(targets: List<String>, scopes: List<String>): Boolean {
+    /** 删除类的目标是否全部落在可删范围内。空目标列表视为日常动作。 */
+    private fun allAnchored(targets: List<String>, scopes: List<String>): Boolean {
         for (target in targets) {
-            if (!isOwnScope(target, scopes)) return false
+            if (!isAnchored(target, scopes)) return false
         }
         return true
-    }
-
-    private fun isOwnScope(target: String, scopes: List<String>): Boolean {
-        if (target.contains("..")) return false
-        val path = target.trimEnd('/')
-        if (path.isEmpty()) return false
-        for (scope in scopes) {
-            if (path.startsWith(scope + "/")) return true
-        }
-        return false
     }
 }
