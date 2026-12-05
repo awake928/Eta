@@ -1230,7 +1230,7 @@ private fun EmptyChatState(
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
-                .padding(bottom = 56.dp),
+                .padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (character != null) {
@@ -1267,10 +1267,10 @@ private fun EmptyChatState(
                 ModelBrandMark(
                     modelId = modelId,
                     sourceType = modelSourceType,
-                    size = 46.dp,
+                    size = 40.dp,
                     markStyle = true,
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = stringResource(R.string.ui_how_can_i_help_you_e75391),
                     style = MiuixTheme.textStyles.title2.copy(

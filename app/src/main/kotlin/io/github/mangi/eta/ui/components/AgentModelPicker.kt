@@ -925,7 +925,7 @@ internal fun ModelBrandMark(
             } else {
                 null
             },
-            modifier = Modifier.size(size),
+            modifier = Modifier.height(size),
         )
         return
     }
