@@ -21,6 +21,12 @@ class ToolRiskPolicyTest {
     private fun write(path: String): ToolRisk? =
         ToolRiskPolicy.assess("write_file", JSONObject().put("path", path))
 
+    private fun commandIn(cwd: String, value: String): ToolRisk? =
+        ToolRiskPolicy.assess(
+            "terminal",
+            JSONObject().put("command", value).put("cwd", cwd),
+        )
+
     @Test
     fun `工作区内的目录删除算日常动作`() {
         val risk = command("terminal", "rm -rf /workspace/build")
@@ -198,6 +204,33 @@ class ToolRiskPolicyTest {
         val risk = requireNotNull(command("terminal", "rm -f /sdcard/Download/x.apk"))
         assertEquals("删除文件", risk.category)
         assertFalse(risk.scoped)
+    }
+
+    @Test
+    fun `切到白名单外的目录后按相对路径删除要问`() {
+        // cd 本身不是动手对象，但它决定相对路径落在哪里：
+        // 切进外面的目录再相对删除，实际动的是外面的东西。
+        val risk = requireNotNull(command("terminal", "cd /data && rm -rf build"))
+        assertFalse(risk.scoped)
+    }
+
+    @Test
+    fun `切到自己地盘内按相对路径删除放行`() {
+        val risk = requireNotNull(command("terminal", "cd /data/local/tmp/eta && rm -rf build"))
+        assertTrue(risk.scoped)
+    }
+
+    @Test
+    fun `切到根目录再相对删除要问`() {
+        // 根目录只有一个斜杠，别让「像路径」的长度规则把它漏掉。
+        val risk = requireNotNull(command("terminal", "cd / && rm -rf build"))
+        assertFalse(risk.scoped)
+    }
+
+    @Test
+    fun `工具参数里的工作目录同样参与判断`() {
+        assertFalse(requireNotNull(commandIn("/data", "rm -rf build")).scoped)
+        assertTrue(requireNotNull(commandIn("/workspace", "rm -rf build")).scoped)
     }
 
     @Test

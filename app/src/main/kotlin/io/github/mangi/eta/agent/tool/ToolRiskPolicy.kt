@@ -98,6 +98,9 @@ internal object ToolRiskPolicy {
     /** 重定向目标：`>` 后面那一个参数。 */
     private val redirectTarget = Regex("""(?:^|[\s;|&])>{1,2}\s*([^\s|;&<>]+)""")
 
+    /** 命令边界后面的 `cd` 及其目录参数。 */
+    private val cdTarget = Regex("""(?:^|&&|;|\|\|)\s*cd\s+([^\s|;&]+)""")
+
     /** 会动手改文件的命令首词。只有它们的参数才当成目标。 */
     private val destructiveVerbs = setOf(
         "rm", "rmdir", "mv", "cp", "tee", "dd", "truncate", "shred", "install", "ln",
@@ -123,7 +126,10 @@ internal object ToolRiskPolicy {
     )
 
     fun assess(tool: String, arguments: JSONObject): ToolRisk? = when {
-        tool in commandTools -> assessCommand(arguments.optString("command"))
+        tool in commandTools -> assessCommand(
+            command = arguments.optString("command"),
+            declaredCwd = arguments.optString("cwd"),
+        )
         tool in writingFileTools -> assessWritePath(arguments.optString("path"))
         else -> null
     }
@@ -155,7 +161,7 @@ internal object ToolRiskPolicy {
         return missing
     }
 
-    private fun assessCommand(command: String): ToolRisk? {
+    private fun assessCommand(command: String, declaredCwd: String): ToolRisk? {
         if (command.isBlank()) return null
         // 只看真正会被执行的部分：heredoc 正文和引号内容都是数据。
         // 写文件、跑脚本、grep 危险字样时那里满屏都是 rm、重定向、注释头，
@@ -164,8 +170,16 @@ internal object ToolRiskPolicy {
         val rule = commandRules.firstOrNull { it.pattern.containsMatchIn(scanning) } ?: return null
         // 目标只从动手命令的参数里取，只读引用（ls、cat、grep）不参与。
         val targets = extractTargets(command)
+        // 工作目录不算被动目标，但它决定相对路径落在哪里：切进白名单外的目录再按相对路径删，
+        // 实际动的是外面的东西。所以目录本身也参与豁免判断，且允许等于白名单根目录。
+        val workingDirs = buildList {
+            val cwd = declaredCwd.trim()
+            if (cwd.isNotEmpty()) add(cwd)
+            addAll(extractCdTargets(command))
+        }
         val scoped = rule.category !in neverScoped &&
             allOwnScope(targets) &&
+            workingDirs.all { isOwnScopeOrSelf(it) } &&
             !scanning.contains("~/")
         return ToolRisk(rule.category, targets, scoped)
     }
@@ -226,6 +240,41 @@ internal object ToolRiskPolicy {
             for (match in redirectTarget.findAll(segment)) addTarget(result, match.groupValues[1])
         }
         return result
+    }
+
+    /**
+     * 命令里 `cd` 去的目录。
+     *
+     * 切目录不是动手改它，所以不算被动目标；但它决定后续相对路径落在哪，
+     * 只取紧跟在命令边界后面的 cd，避免把 echo 里的文字当成目录。
+     */
+    private fun extractCdTargets(command: String): List<String> {
+        val result = mutableListOf<String>()
+        for (match in cdTarget.findAll(stripHeredoc(command))) {
+            val raw = match.groupValues[1].trim('"', '\'', ',', ';', ')', '(')
+            // 这里不要求「像路径」的完整形态：`cd /` 只有一个斜杠，
+            // 正是最该拦的那种，不能被长度规则漏掉。
+            if ((raw.startsWith("/") || raw.startsWith("~/")) && result.none { it == raw }) {
+                result.add(raw)
+            }
+        }
+        return result
+    }
+
+    /**
+     * 工作目录是否在自己的地盘内（允许等于白名单根目录）。
+     *
+     * 和被动目标的判断差这一点：`cd /workspace` 是正常操作，
+     * 而 `rm -rf /workspace` 会把工作区本身带走，两者的严格程度不同。
+     */
+    private fun isOwnScopeOrSelf(target: String): Boolean {
+        if (target.contains("..")) return false
+        val path = target.trimEnd('/')
+        if (path.isEmpty()) return false
+        for (scope in ownScopes) {
+            if (path == scope || path.startsWith(scope + "/")) return true
+        }
+        return false
     }
 
     private fun addTarget(result: MutableList<String>, raw: String) {
