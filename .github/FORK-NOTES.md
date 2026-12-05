@@ -26,8 +26,8 @@ inputs 说明：
 ### `android-release.yml`（上游文件，4 处改动）
 
 1. `on:` 去掉 `push: branches: [main]`，只保留 `tags: ["v*"]` 与 `workflow_dispatch`。
-   原因：每次 push main 都会派生一条必然失败的 run（fork 没有上游的 Release Secrets，且 6 个既有单测失败），实测 73 次 push run 里 47 取消 / 26 失败 / 0 成功。
-2. 删除 `verify` job（`lintDebug` + `testDebugUnitTest`）。自用 fork 不需要每次跑 2180 个单测。
+   原因：每次 push main 都会派生一条必然失败的 run（fork 没有上游的 Release Secrets，且既有单测本身就是红的），实测 73 次 push run 里 47 取消 / 26 失败 / 0 成功。
+2. 删除 `verify` job（`lintDebug` + `testDebugUnitTest`）。自用 fork 不需要每次 push 都重跑全量单测。
 3. 「还原发布证书」改为 `id: keystore`，缺 Secrets 时输出 `signed=false` 并 `exit 0`（warning 而非 error），构建步骤按 `signed` 只跑 `assembleDebug`；Release 校验与上传也只在 `signed=true` 时执行。
 4. `draft-release` 的 `needs` 从 `[verify, build-apks]` 改为 `[build-apks]`。
 
@@ -71,12 +71,23 @@ git merge upstream/main
 
 ## 已知的既有失败（与出包无关）
 
-`unit-tests.yml`（push 到 main 触发，跑 lint + 2180 个单测）与出包链路无关，红了不影响 APK。历史失败两类：
+`unit-tests.yml`（push 到 main 触发，跑 lint + 全量单测）与出包链路无关，红了不影响 APK。历史失败两类：
 
 - 断言过期：`AgentPromptBuilderTest` 里 26 条「系统提示必须包含某句原文」的断言，改提示词就会失配。已修 `:141`（改为断言记忆章节按 `enabled` 门控）。
 - flaky：`AgentAppStateConversationLoadingTest:145`（`repeatedPrefetchRequestsLoadOnlyOnePage`），10 次并发预取后断言消息数正好 256，对时序敏感，偶发失败。
 
 改提示词后记得同步 `AgentPromptBuilderTest` 的 contains 断言。
+
+单测总数和失败条数每次都在变，不写死在这里。要看当前基线：
+
+```
+# run_id 从 /actions/runs 拿，job_id 从 /actions/runs/{run_id}/jobs 拿
+curl -sL -H "Authorization: Bearer $GH_TOKEN" \
+  "https://api.github.com/repos/awake928/Eta/actions/jobs/<job_id>/logs" \
+  | grep -E "tests completed|FAILED" | tail -20
+```
+
+判断标准是「失败集合里有没有 `ToolRiskPolicyTest`」这类本次改动相关的用例，而不是总数是否为零。
 
 ## 2026-11-30 同步快照
 
