@@ -214,6 +214,14 @@ internal object ToolRiskPolicy {
         "rm", "rmdir", "mv", "cp", "tee", "dd", "truncate", "shred", "install", "ln",
     )
 
+    /**
+     * 只读源、只写末尾那一个参数的命令。
+     *
+     * `cp`、`install`、`ln` 不会改动源：从 `/data/app` 提取安装包、从相册取素材
+     * 都是读，只有落点才决定这次动作往哪儿写。`mv` 不在此列——源会被真的移走。
+     */
+    private val destinationOnlyVerbs = setOf("cp", "install", "ln")
+
     /** 动作按钮上的动词。按钮回答「按下去会做什么」，所以写动作本身。 */
     private val actionLabels = mapOf(
         "删除文件" to "删除",
@@ -310,6 +318,12 @@ internal object ToolRiskPolicy {
         val rule = commandRules.firstOrNull { it.pattern.containsMatchIn(scanning) } ?: return null
         // 目标只从动手命令的参数里取，只读引用（ls、cat、grep）不参与。
         val targets = extractTargets(command)
+        // 覆盖类再取一份「只含落点」的列表用于判定：`cp 源 落点` 的源是读，不该按写入禁区问。
+        val gateTargets = if (rule.category in overwriteCategories) {
+            extractTargets(command, destinationsOnly = true)
+        } else {
+            targets
+        }
         // 工作目录不算被动目标，但它决定相对路径落在哪里：切进禁区再按相对路径写，
         // 实际动的是禁里的东西。所以目录本身也参与判断，但不要求严格长于前缀。
         val workingDirs = buildList {
@@ -322,7 +336,7 @@ internal object ToolRiskPolicy {
             rule.category in deleteCategories ->
                 allAnchored(targets, anchors) && workingDirs.all { isAnchoredOrSelf(it, anchors) }
             rule.category in overwriteCategories ->
-                targets.none { hitsForbidden(it, scopes) } &&
+                gateTargets.none { hitsForbidden(it, scopes) } &&
                     workingDirs.none { hitsForbidden(it, scopes) }
             else -> false
         }
@@ -370,7 +384,7 @@ internal object ToolRiskPolicy {
      *
      * 漏提取的后果是多问一次，不是漏问。
      */
-    private fun extractTargets(command: String): List<String> {
+    private fun extractTargets(command: String, destinationsOnly: Boolean = false): List<String> {
         // heredoc 正文是数据，里面的路径不参与。
         val source = stripHeredoc(command)
         val result = mutableListOf<String>()
@@ -382,7 +396,14 @@ internal object ToolRiskPolicy {
                 (verb == "find" && segment.contains("-delete")) ||
                 (verb == "xargs" && tokens.getOrNull(1) == "rm")
             if (handlesPaths) {
-                for (token in tokens.drop(1)) addTarget(result, token)
+                val params = tokens.drop(1).filter { looksLikePath(it.trim('"', '\'', ',', ';', ')', '(')) }
+                // 覆盖类只判落点：`cp 源 落点` 里源是读，落点才是写到的位置。
+                val picked = if (destinationsOnly && verb in destinationOnlyVerbs) {
+                    listOfNotNull(params.lastOrNull())
+                } else {
+                    params
+                }
+                for (token in picked) addTarget(result, token)
             }
             for (match in redirectTarget.findAll(segment)) addTarget(result, match.groupValues[1])
         }

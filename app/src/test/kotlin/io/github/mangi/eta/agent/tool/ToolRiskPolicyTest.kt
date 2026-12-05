@@ -280,6 +280,21 @@ class ToolRiskPolicyTest {
     }
 
     @Test
+    fun `复制只判落点，取源不算动禁区`() {
+        // 提取安装包、从相册取素材都是读源，源不变；落点在自家地盘就该放行。
+        assertTrue(
+            requireNotNull(
+                command("terminal", "cp /data/app/~~x/io.github.mangi.eta-1/base.apk /workspace/apk-out/"),
+            ).scoped,
+        )
+        assertTrue(requireNotNull(command("terminal", "cp /sdcard/DCIM/photo.jpg /workspace/")).scoped)
+        // 落点进禁区仍然要问。
+        assertFalse(requireNotNull(command("terminal", "cp /workspace/a.jpg /sdcard/DCIM/")).scoped)
+        // 移动会让源真的消失，所以源仍参与判断。
+        assertFalse(requireNotNull(command("terminal", "mv /sdcard/DCIM/photo.jpg /workspace/")).scoped)
+    }
+
+    @Test
     fun `重定向到伪文件系统不算动手`() {
         // 诊断命令几乎句句带 > /dev/null，把它当目标会让每条命令都弹一次。
         assertTrue(requireNotNull(command("terminal", "java -jar t.jar d x.apk -o y > /dev/null")).scoped)
