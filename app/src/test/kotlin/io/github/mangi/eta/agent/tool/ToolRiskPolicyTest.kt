@@ -137,6 +137,31 @@ class ToolRiskPolicyTest {
     }
 
     @Test
+    fun `heredoc 正文里的危险字样不算命令`() {
+        // 用 terminal 写代码时，脚本内容里满屏都是 rm、~/、注释头，不该据此弹卡。
+        val script = """
+            python3 - <<'PY'
+            sample = "rm -rf /data/local/tmp/eta/x"
+            other = "/** 注释 */"
+            home = "~/downloads"
+            PY
+        """.trimIndent()
+        assertNull(command("terminal", script))
+    }
+
+    @Test
+    fun `heredoc 之外的删除仍然命中`() {
+        val mixed = """
+            rm -rf /data/local/tmp/eta/x
+            cat <<'TXT'
+            这里只是文字
+            TXT
+        """.trimIndent()
+        val risk = requireNotNull(command("terminal", mixed))
+        assertEquals("删除文件", risk.category)
+    }
+
+    @Test
     fun `正文宽松匹配：路径或目录名出现都算提到`() {
         val targets = listOf("/data/local/tmp/eta/build", "/data/local/tmp/eta/x.bin")
         assertEquals(emptyList<String>(), ToolRiskPolicy.missingFromNarrative(

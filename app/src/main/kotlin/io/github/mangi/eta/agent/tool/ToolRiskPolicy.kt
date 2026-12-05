@@ -104,13 +104,27 @@ internal object ToolRiskPolicy {
      */
     private fun assessCommand(command: String): ToolRisk? {
         if (command.isBlank()) return null
-        val rule = CommandRules.firstOrNull { it.pattern.containsMatchIn(command) } ?: return null
+        // 只看真正会被 shell 执行的部分：heredoc 正文是数据（写文件、跑脚本时满屏都是），
+        // 拿它去匹配危险动词会让「改代码」变成天天弹卡。
+        val scanning = stripHeredoc(command)
+        val rule = CommandRules.firstOrNull { it.pattern.containsMatchIn(scanning) } ?: return null
         val targets = extractTargets(command)
         val scoped = rule.category !in NeverScoped &&
-            targets.all(::isOwnScope) &&
-            !command.contains("~/")
+            targets.all { isOwnScope(it) } &&
+            !scanning.contains("~/")
         return ToolRisk(rule.category, targets, scoped)
     }
+
+    /**
+     * 去掉 heredoc 正文，只留下真正会被执行的部分。
+     *
+     * `python3 - <<'PY'` 之后到结束标记之间全是数据，里面的 `rm -rf`、`/**`、`~/x`
+     * 都只是字符串内容，不该被当成动作。没有结束标记时原样返回，宁可按原文判。
+     */
+    private fun stripHeredoc(command: String): String =
+        HeredocBody.replace(command, " ")
+
+    private val HeredocBody = Regex("""<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?[\s\S]*?\n\1""")
 
     /**
      * 相对路径、`content://` 之类交给各自的工具边界处理，这里只看能解析的绝对路径。
@@ -135,7 +149,7 @@ internal object ToolRiskPolicy {
     private fun extractTargets(command: String): List<String> =
         command
             .split(Regex("""[\s|;&<>()"'`]+"""))
-            .filter(::looksLikePath)
+            .filter { looksLikePath(it) }
             .map { it.trimEnd(',', ';', ')') }
             .filter { it.length > 1 }
             .distinct()
