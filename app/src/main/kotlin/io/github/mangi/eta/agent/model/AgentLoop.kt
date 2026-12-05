@@ -294,6 +294,10 @@ internal class AgentLoop(
             }
 
             if (toolCalls.isNotEmpty()) {
+                // 工具执行前先把本轮正文发布出去：危险动作要先核对正文有没有交代影响范围，
+                // 而执行器读的是 session.transcript；晚一步就会读到上一轮的正文，
+                // 于是「已经列过清单」被误判成「一个字都没提」。
+                publishTranscript()
                 val outcomes = executeToolBatch(round, toolCalls, providerResponse.stopReason)
                 outcomes.forEach { outcome ->
                     appendMessage(AgentConversationCodec.toolResultMessage(outcome.call, outcome.result))
