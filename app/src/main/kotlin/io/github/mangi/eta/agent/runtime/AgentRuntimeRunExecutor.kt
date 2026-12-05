@@ -42,7 +42,10 @@ import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.PendingSkillConflictCapabilityParser
 import io.github.mangi.eta.agent.tool.ToolConfirmationDecision
+import io.github.mangi.eta.agent.tool.ToolConfirmationUnansweredException
 import io.github.mangi.eta.agent.tool.ToolExecutionDecision
+import io.github.mangi.eta.agent.tool.ToolRisk
+import io.github.mangi.eta.agent.tool.ToolRiskPolicy
 import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -99,6 +102,9 @@ internal class AgentRuntimeRunExecutor(
 
     private val appContext = context.applicationContext
 
+    /** 确认卡片的排队锁：同一时刻只允许一张卡在等，避免并行批次互相覆盖。 */
+    private val confirmationLock = Any()
+
     /** 确认卡片上的参数摘要，与聊天里的工具行用同一套文案，且不含敏感参数原文。 */
     private val toolArgumentFormatter = AgentTraceFormatter()
 
@@ -115,6 +121,14 @@ internal class AgentRuntimeRunExecutor(
         var browserBinding: AutoCloseable? = null
         var response: AgentModelClient.ModelResponse.Text? = null
         var cancelled = false
+
+        /**
+         * 危险动作没人应答时记下类别。
+         *
+         * 异常要穿过工具批次的 catch（那里会把 Exception 转成 TOOL_ERROR），
+         * 所以终止原因靠这个标志带回来，而不是靠异常类型逐层识别。
+         */
+        var unansweredCategory: String? = null
         var checkpointRecorder: AgentRunCheckpointRecorder? = null
         val timing = AgentRunTiming(AndroidAgentLogger)
 
@@ -384,7 +398,9 @@ internal class AgentRuntimeRunExecutor(
                             for (index in 0 until sourceTools.length()) {
                                 val tool = sourceTools.getJSONObject(index)
                                 val name = tool.optJSONObject("function")?.optString("name").orEmpty()
-                                if (!AgentToolRequirements.requiresGuiControl(name)) {
+                                if (!AgentToolRequirements.requiresGuiControl(name) &&
+                                    name !in InteractiveChoiceTools
+                                ) {
                                     filtered.put(tool)
                                 }
                             }
@@ -400,23 +416,32 @@ internal class AgentRuntimeRunExecutor(
                 if (call.name == AgentChooseToolCatalog.CHOOSE) {
                     return@ToolExecutor choose(call, session, request.runId)
                 }
-                if (call.name in TerminalCommandTools) {
-                    val command = runCatching {
-                        JSONObject(call.argumentsJson).optString("command")
-                    }.getOrDefault("")
-                    val danger = command
-                        .takeIf { it.isNotBlank() }
-                        ?.let(::dangerousCommandCategory)
-                    // 只删自己工作区里的临时产物时不打扰。
-                    val exempt = danger == "删除文件" && isScopedCleanup(command)
-                    if (danger != null && !exempt) {
+                // 执行边界：策略表判出的风险与用户指定的逐工具确认，合成一次确认。
+                val callArgs = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
+                val risk = runCatching { ToolRiskPolicy.assess(call.name, callArgs) }.getOrNull()
+                val needsConfirm = (risk != null && !risk.scoped) ||
+                    AgentToolRequirements.requiresConfirmation(call.name, confirmationTools())
+                if (needsConfirm) {
+                    // 同一 run 内一次只弹一张卡：并行工具批次同时要确认时，
+                    // UI 只有一个待决槽位，不排队就会互相覆盖，落单的那张必然超时。
+                    synchronized(confirmationLock) {
+                        val confirmName = risk?.category ?: call.name
+                        val summary = if (risk != null) {
+                            callArgs.optString("command")
+                                .ifBlank { callArgs.optString("path") }
+                                .ifBlank { toolArgumentFormatter.summarizeArguments(call) }
+                                .take(160)
+                        } else {
+                            toolArgumentFormatter.summarizeArguments(call)
+                        }
                         session.emit(
                             AgentEvent.ToolConfirmationRequested(
                                 round = call.round,
                                 toolCallId = call.id,
-                                name = danger,
-                                summary = command.take(160),
+                                name = confirmName,
+                                summary = summary,
                                 timeoutMs = TOOL_CONFIRMATION_TIMEOUT_MS,
+                                notice = risk?.let { narrativeNotice(session, it) }.orEmpty(),
                             ),
                         )
                         val decision = awaitToolConfirmation(request.runId, call.id)
@@ -424,69 +449,27 @@ internal class AgentRuntimeRunExecutor(
                             AgentEvent.ToolConfirmationResolved(
                                 round = call.round,
                                 toolCallId = call.id,
-                                decision = decision.name.lowercase(),
+                                decision = decision.wireValue,
                             ),
                         )
-                        if (decision != ToolConfirmationDecision.APPROVED) {
+                        if (decision == ToolConfirmationDecision.SUSPENDED) {
+                            // 没人应答：整轮终止，不给「换个路径把同一动作再做一遍」留窗口。
+                            if (unansweredCategory == null) unansweredCategory = confirmName
+                            runController.cancel()
+                            throw ToolConfirmationUnansweredException(confirmName)
+                        }
+                        if (decision == ToolConfirmationDecision.DENIED) {
                             return@ToolExecutor AgentModelClient.ToolResult(
                                 JSONObject()
                                     .put("ok", false)
-                                    .put(
-                                        "code",
-                                        if (decision == ToolConfirmationDecision.DENIED) {
-                                            "USER_DENIED"
-                                        } else {
-                                            "USER_SUSPENDED"
-                                        },
-                                    )
+                                    .put("code", "USER_DENIED")
                                     .put(
                                         "message",
-                                        if (decision == ToolConfirmationDecision.DENIED) {
-                                            "用户拒绝执行这条命令，命令未执行。不要重试，改为说明情况或提出替代方案。"
-                                        } else {
-                                            "用户暂未确认，本步已挂起并把手机交还用户。不要重试，直接说明停在哪一步。"
-                                        },
+                                        "用户拒绝执行本次操作，工具未执行。不要重试，改为说明情况或提出替代方案。",
                                     )
                                     .toString(),
                             )
                         }
-                    }
-                }
-                // 写操作类工具先停一下：等用户点选，再决定执不执行。
-                if (AgentToolRequirements.requiresConfirmation(call.name, confirmationTools())) {
-                    session.emit(
-                        AgentEvent.ToolConfirmationRequested(
-                            round = call.round,
-                            toolCallId = call.id,
-                            name = call.name,
-                            summary = toolArgumentFormatter.summarizeArguments(call),
-                            timeoutMs = TOOL_CONFIRMATION_TIMEOUT_MS,
-                        ),
-                    )
-                    val decision = awaitToolConfirmation(request.runId, call.id)
-                    session.emit(
-                        AgentEvent.ToolConfirmationResolved(
-                            round = call.round,
-                            toolCallId = call.id,
-                            decision = decision.wireValue,
-                        ),
-                    )
-                    if (decision != ToolConfirmationDecision.APPROVED) {
-                        val denied = decision == ToolConfirmationDecision.DENIED
-                        return@ToolExecutor AgentModelClient.ToolResult(
-                            JSONObject()
-                                .put("ok", false)
-                                .put("code", if (denied) "USER_DENIED" else "USER_SUSPENDED")
-                                .put(
-                                    "message",
-                                    if (denied) {
-                                        "用户拒绝执行本次操作，工具未执行。不要重试，改为说明情况或提出替代方案。"
-                                    } else {
-                                        "用户暂未确认本次操作，工具未执行、本步已挂起并把手机交还用户。不要重试，直接说明停在哪一步。"
-                                    },
-                                )
-                                .toString(),
-                        )
                     }
                 }
                 if (call.name in ImageGenToolCatalog.names) {
@@ -609,12 +592,18 @@ internal class AgentRuntimeRunExecutor(
         } catch (throwable: Throwable) {
             // 失败时历史是否完整落盘不确定，放弃固定的记忆快照；记忆未变时重新注入的内容逐字节相同。
             ConversationMemoryPins.forget(memoryConversationId)
-            cancelled = runController.isCancelled || throwable is AgentRunCancelledException
+            val unanswered = unansweredCategory
+            cancelled = runController.isCancelled ||
+                throwable is AgentRunCancelledException ||
+                unanswered != null
             val modelFailure = throwable as? AgentModelExecutionException
-            val message = if (cancelled) {
-                AppStrings.get(R.string.runtime_err_stopped, "已停止")
-            } else {
-                throwable.message ?: throwable.javaClass.simpleName
+            val message = when {
+                unanswered != null -> AppStrings.get(
+                    R.string.runtime_err_confirmation_unanswered,
+                    "没有确认，已停止；本次操作没有执行。",
+                )
+                cancelled -> AppStrings.get(R.string.runtime_err_stopped, "已停止")
+                else -> throwable.message ?: throwable.javaClass.simpleName
             }
             if (cancelled) {
                 AndroidAgentLogger.info("Agent runtime stopped")
@@ -741,29 +730,24 @@ internal class AgentRuntimeRunExecutor(
         return synchronized(archivedEvents) { archivedEvents.toList() }
     }
 
-    /** 命中返回动作类别（给用户看的中文），未命中返回 null。 */
-    private fun dangerousCommandCategory(command: String): String? =
-        DangerousCommands.firstOrNull { it.first.containsMatchIn(command) }?.second
-
     /**
-     * 目标全在自己的工作区里就算日常清理，不打扰用户。
-     * 带 `..` 的一律不放行，避免从工作区跳到别处。
+     * 正文是给用户看影响范围的唯一载体，卡片只负责决定，所以这里只核对正文有没有漏项。
+     *
+     * 拿不到正文时不做判断——宁可少一条提示，也不要让每张卡都挂着误报。
      */
-    private fun isScopedCleanup(command: String): Boolean {
-        val match = CleanupCommand.find(command.trim()) ?: return false
-        val targets = match.groupValues[1]
-            .split(Regex("""\s+"""))
-            .filter { it.isNotBlank() && !it.startsWith("-") }
-        if (targets.isEmpty()) return false
-        return targets.all { raw ->
-            if (raw.contains("..")) {
-                false
-            } else {
-                val path = raw.trimEnd('/').ifEmpty { "/" }
-                SafeCleanupPrefixes.any { prefix ->
-                    path == prefix || path.startsWith("$prefix/")
-                }
-            }
+    private fun narrativeNotice(session: AgentRuntimeSession, risk: ToolRisk): String {
+        if (risk.targets.isEmpty()) return ""
+        val narrative = session.transcript
+            .lastOrNull { it.role == "assistant" && it.content.isNotBlank() }
+            ?.content
+            .orEmpty()
+        if (narrative.isBlank()) return ""
+        val missing = ToolRiskPolicy.missingFromNarrative(risk.targets, narrative)
+        if (missing.isEmpty()) return ""
+        return if (missing.size == risk.targets.size) {
+            "正文没有列出这次要动的对象"
+        } else {
+            "正文只列了 ${risk.targets.size - missing.size}/${risk.targets.size} 项"
         }
     }
 
@@ -882,40 +866,14 @@ internal class AgentRuntimeRunExecutor(
         /** 走逃逸口时 selected 用的标记；真正的回答在 text 里，UI 侧（ChoiceInlineCard）发的是同一字面量。 */
         internal const val CHOICE_CUSTOM = "custom"
 
-
-        /** 走终端的三个工具，命令内容需要扫描。 */
-        internal val TerminalCommandTools = setOf("terminal", "terminal_job", "terminal_daemon")
-
         /**
-         * 删除、清理、卸载三类动作，加几条自断动作的命令特征。
+         * 需要人当场做决定的交互工具。
          *
-         * 只求拦住手滑，不求拦住故意绕：`svc w d`、脚本拼接、Python 调用都能绕过，
-         * 这层的作用是让「我没多想就发出去」这一刻停一下。
+         * 定时任务没有人在场，给了它们只会白等一个超时，所以不进工具列表。
+         * 这里单独列出来，不走 gui 标记：gui 标记会去抢 GUI 独占队列，弹卡期间持有它会死锁。
          */
-        private val DangerousCommands = listOf(
-            Regex("""\bpm\s+uninstall\b""") to "卸载应用",
-            Regex("""\bcmd\s+package\s+uninstall\b""") to "卸载应用",
-            Regex("""\bpm\s+clear\b""") to "清除应用数据",
-            Regex("""\brm\s+-[a-zA-Z]*[rR]""") to "删除文件",
-            Regex("""\bfind\b[^|;]*-delete\b""") to "删除文件",
-            Regex("""\bxargs\s+rm\b""") to "删除文件",
-            Regex("""\bdd\s+if=""") to "写入磁盘",
-            Regex("""\bmkfs\.""") to "格式化分区",
-            Regex("""\b(?:kill|am\s+force-stop)\b[^|;]*mangi""") to "结束 Eta 进程",
-            Regex("""\breboot\b""") to "重启设备",
-        )
+        internal val InteractiveChoiceTools = setOf("ask_choice", "choose")
 
-        /**
-         * 我自己的临时工作区：清理构建产物、clone 目录、临时文件属于日常动作，
-         * 每次都问会把确认机制变成噪音。
-         */
-        private val SafeCleanupPrefixes = listOf(
-            "/data/local/tmp/eta",
-            "/workspace",
-            "/data/user/0/io.github.mangi.eta/cache",
-        )
-
-        private val CleanupCommand = Regex("""^rm\s+-[a-zA-Z]*[rR][a-zA-Z]*\s+(.+)$""")
 
         internal fun supportsHistoryTool(operation: String): Boolean =
             operation == AgentRuntimeWire.OP_CHAT || operation == AgentRuntimeWire.OP_COMPACT

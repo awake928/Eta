@@ -2415,6 +2415,7 @@ internal class AgentAppState(
                     toolCallId = event.toolCallId,
                     toolName = event.name,
                     summary = event.summary,
+                    notice = event.notice,
                 )
             }
 

@@ -701,6 +701,7 @@
 
     <!-- AgentRuntime errors & details -->
     <string name="runtime_err_stopped">已停止</string>
+    <string name="runtime_err_confirmation_unanswered">沒有確認，已停止；本次作業沒有執行。</string>
     <string name="runtime_err_service_stopped">Agent Runtime 服務已停止</string>
     <string name="runtime_err_missing_body">Agent Runtime 請求缺少訊息主體</string>
     <string name="runtime_err_invalid_format">Agent Runtime 請求格式無效</string>

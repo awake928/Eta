@@ -1,0 +1,176 @@
+package io.github.mangi.eta.agent.tool
+
+import org.json.JSONObject
+
+/**
+ * 一次工具调用的风险判定。
+ *
+ * [category] 是给用户看的动作类别；[targets] 是这次调用会动到的对象（路径、包名），
+ * 既用于判断是否落在自己的地盘内，也用于核对正文有没有如实列出清单；
+ * [scoped] 为 true 表示目标全部在自己的地盘里，属于日常动作，不打扰用户。
+ */
+internal data class ToolRisk(
+    val category: String,
+    val targets: List<String>,
+    val scoped: Boolean,
+)
+
+/**
+ * 工具级风险策略表：执行边界上的唯一事实来源。
+ *
+ * 只判「动作是什么、会动到哪」，不判「该不该做」——后者取决于用户意图和上下文，
+ * 静态参数里没有这个信息，继续交给提示词。命中返回 [ToolRisk]，未命中返回 null 表示直接放行。
+ *
+ * 判定口径：
+ * - 删除、移动覆盖类：目标全部落在 [OwnScopes] 之下且严格长于该前缀时豁免；等于前缀本身（如 `rm -rf /workspace`）不豁免。
+ * - 卸载、写盘、改系统状态、自断类：一律不豁免。
+ * - 目标里带 `..`、以 `~/` 开头或无法解析时按不豁免处理，宁可多问一次。
+ */
+internal object ToolRiskPolicy {
+
+    /** 自己的地盘：工作区、构建产物、App 私有目录。这些地方的日常清理不该变成确认噪音。 */
+    private val OwnScopes = listOf(
+        "/data/local/tmp/eta",
+        "/workspace",
+        "/data/user/0/io.github.mangi.eta",
+        "/data/data/io.github.mangi.eta",
+        "/storage/emulated/0/Android/data/io.github.mangi.eta",
+    )
+
+    private data class CommandRule(val pattern: Regex, val category: String)
+
+    /**
+     * 顺序有意义：先匹配到的类别即生效，越具体的规则排在越前面。
+     */
+    private val CommandRules = listOf(
+        CommandRule(Regex("""\bpm\s+uninstall\b"""), "卸载应用"),
+        CommandRule(Regex("""\bcmd\s+package\s+uninstall\b"""), "卸载应用"),
+        CommandRule(Regex("""\bpm\s+clear\b"""), "清除应用数据"),
+        CommandRule(Regex("""\bpm\s+(?:disable|enable|grant|revoke|reset-permissions)\b"""), "修改应用权限"),
+        CommandRule(Regex("""\bappops\s+set\b"""), "修改应用权限"),
+        CommandRule(Regex("""\bfind\b[^|;]*-delete\b"""), "删除文件"),
+        CommandRule(Regex("""\bxargs\s+rm\b"""), "删除文件"),
+        CommandRule(Regex("""\brm\s+-[a-zA-Z]*[rR]"""), "删除文件"),
+        CommandRule(Regex("""\btruncate\b"""), "清空文件"),
+        CommandRule(Regex("""\bdd\s+if="""), "写入磁盘"),
+        CommandRule(Regex("""\bmkfs\."""), "格式化分区"),
+        CommandRule(Regex("""\bsetprop\b"""), "修改系统属性"),
+        CommandRule(Regex("""\bsettings\s+(?:put|delete)\b"""), "修改系统设置"),
+        CommandRule(Regex("""\bsvc\s+(?:power|data|wifi|usb)\b"""), "切换系统开关"),
+        CommandRule(Regex("""\b(?:kill|am\s+force-stop)\b[^|;]*mangi"""), "结束 Eta 进程"),
+        CommandRule(Regex("""\breboot\b"""), "重启设备"),
+        CommandRule(Regex("""\bmv\s+"""), "移动覆盖文件"),
+        CommandRule(Regex("""\b(?:cp|install|tee)\s+"""), "覆盖文件"),
+        CommandRule(Regex("""[^0-9&]>{1,2}\s*\S"""), "覆盖文件"),
+    )
+
+    /** 这些类别即使目标在自己的地盘内也要问一次。 */
+    private val NeverScoped = setOf(
+        "卸载应用",
+        "清除应用数据",
+        "修改应用权限",
+        "写入磁盘",
+        "格式化分区",
+        "修改系统属性",
+        "修改系统设置",
+        "切换系统开关",
+        "结束 Eta 进程",
+        "重启设备",
+    )
+
+    /** 会写文件的工具：只判目标路径是否越出自己的地盘。 */
+    private val WritingFileTools = setOf(
+        "write_file",
+        "edit_file",
+    )
+
+    /** 多个工具共用同一个 `command` 参数。 */
+    private val CommandTools = setOf(
+        "terminal",
+        "terminal_job",
+        "terminal_daemon",
+    )
+
+    fun assess(tool: String, arguments: JSONObject): ToolRisk? {
+        if (tool in CommandTools) return assessCommand(arguments.optString("command"))
+        if (tool in WritingFileTools) return assessWritePath(arguments.optString("path"))
+        return null
+    }
+
+    /**
+     * 命令里一个绝对路径都没有时，动作范围由 cwd 决定，而 cwd 默认就是工作区，
+     * 所以按日常动作处理——否则 `mv a b`、`rm -rf *` 会把确认机制变成噪音源。
+     * 命令里带 `~/` 视为不可判定，走弹卡。
+     */
+    private fun assessCommand(command: String): ToolRisk? {
+        if (command.isBlank()) return null
+        val rule = CommandRules.firstOrNull { it.pattern.containsMatchIn(command) } ?: return null
+        val targets = extractTargets(command)
+        val scoped = rule.category !in NeverScoped &&
+            targets.all(::isOwnScope) &&
+            !command.contains("~/")
+        return ToolRisk(rule.category, targets, scoped)
+    }
+
+    /**
+     * 相对路径、`content://` 之类交给各自的工具边界处理，这里只看能解析的绝对路径。
+     */
+    private fun assessWritePath(path: String): ToolRisk? {
+        val target = path.trim().trim('"', '\'')
+        if (!target.startsWith("/")) return null
+        return ToolRisk(
+            category = "写入 App 私有区外的文件",
+            targets = listOf(target),
+            scoped = isOwnScope(target),
+        )
+    }
+
+    /**
+     * 从命令里捞出可能被动手的路径。
+     *
+     * 不用完整的 shell 解析：按空白和 shell 元字符切开，只保留以 `/` 开头的片段，
+     * 已经够覆盖 `rm -rf /a/b`、`>/data/x`、`find /a -delete` 这三种常见写法。
+     * 漏提取的后果是多问一次，不是漏问。
+     */
+    private fun extractTargets(command: String): List<String> =
+        command
+            .split(Regex("""[\s|;&<>()"'`]+"""))
+            .filter { it.startsWith("/") || it.startsWith("~/") }
+            .map { it.trimEnd(',', ';', ')') }
+            .filter { it.length > 1 }
+            .distinct()
+
+    /**
+     * 目标是否落在自己的地盘内。
+     *
+     * 要求严格长于前缀：`rm -rf /workspace/build` 算日常，`rm -rf /workspace` 不算——
+     * 后者会把工作区连同临时产物一起带走，值得停一下。
+     */
+    private fun isOwnScope(target: String): Boolean {
+        if (target.contains("..")) return false
+        val path = target.trimEnd('/')
+        if (path.isEmpty()) return false
+        return OwnScopes.any { scope -> path.startsWith("$scope/") }
+    }
+
+    /**
+     * 正文里有没有如实列出这次动作的影响范围。
+     *
+     * 只做宽松匹配：路径整体出现，或它的父目录名出现，都算提到过。
+     * 模型写「整个 build 目录」而不是逐条列路径时不该被判成没说明。
+     *
+     * 返回没被提到的目标；空表示正文已经覆盖。
+     */
+    fun missingFromNarrative(targets: List<String>, narrative: String): List<String> {
+        if (narrative.isBlank()) return targets
+        return targets.filterNot { target ->
+            val trimmed = target.trimEnd('/')
+            if (narrative.contains(trimmed)) {
+                true
+            } else {
+                val leaf = trimmed.substringAfterLast('/')
+                leaf.isNotBlank() && narrative.contains(leaf)
+            }
+        }
+    }
+}

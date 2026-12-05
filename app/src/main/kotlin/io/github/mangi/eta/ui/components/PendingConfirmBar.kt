@@ -49,6 +49,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * @param allowCustom 是否显示逃逸口输入行。
  * @param customPlaceholder 逃逸口占位文案。
  * @param onCustom 逃逸口提交；内容原样回传，由调用方以 selected=custom 交回运行器。
+ * @param subtitle 具体对象（命令原文、目标路径），让用户看到「要动的是哪一个」。
+ * @param notice 补充提示，只在有问题时出现，例如正文没有列出影响范围。
  */
 @Composable
 internal fun PendingConfirmBar(
@@ -62,6 +64,8 @@ internal fun PendingConfirmBar(
     allowCustom: Boolean = false,
     customPlaceholder: String = "补充说明…",
     onCustom: (String) -> Unit = {},
+    subtitle: String? = null,
+    notice: String = "",
 ) {
     val scheme = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
@@ -81,6 +85,30 @@ internal fun PendingConfirmBar(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = subtitle,
+                style = styles.footnote1,
+                color = scheme.onSurfaceSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (notice.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = notice,
+                style = styles.footnote1,
+                color = scheme.onSurfaceSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Spacer(Modifier.height(13.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),

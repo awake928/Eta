@@ -887,6 +887,8 @@ internal fun AgentConversationMessages(
                             confirmText = stringResource(R.string.ui_misc_tool_confirm_allow),
                             cancelText = stringResource(R.string.ui_misc_tool_confirm_deny),
                             destructive = true,
+                            subtitle = pending.summary,
+                            notice = pending.notice,
                             onConfirm = { onResolveToolConfirmation("approved") },
                             onCancel = { onResolveToolConfirmation("denied") },
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

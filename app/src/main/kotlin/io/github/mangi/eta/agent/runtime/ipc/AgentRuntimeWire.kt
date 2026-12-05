@@ -789,6 +789,7 @@ internal object AgentRuntimeWire {
                 putString("tool_call_id", event.toolCallId)
                 putString("name", event.name)
                 putString("summary", event.summary)
+                putString("notice", event.notice)
                 putLong("timeout_ms", event.timeoutMs)
             }
 
@@ -1021,6 +1022,7 @@ internal object AgentRuntimeWire {
             name = bundle.getString("name").orEmpty(),
             summary = bundle.getString("summary").orEmpty(),
             timeoutMs = bundle.getLong("timeout_ms"),
+            notice = bundle.getString("notice").orEmpty(),
         )
 
         "tool_confirmation_resolved" -> AgentEvent.ToolConfirmationResolved(

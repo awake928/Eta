@@ -25,10 +25,13 @@ internal sealed interface AgentEvent {
         val name: String,
         val summary: String,
         val timeoutMs: Long,
+        /** 卡片上的补充提示，例如正文没有列出影响范围；为空表示正文已经说清。 */
+        val notice: String = "",
     ) : AgentEvent {
         override fun toLogLine(): String =
             "tool_confirmation_requested round=$round, name=${name.toSafeLogToken()}, " +
-                "call=${toolCallId.toSafeLogToken()}, timeout_ms=$timeoutMs"
+                "call=${toolCallId.toSafeLogToken()}, timeout_ms=$timeoutMs" +
+                (if (notice.isBlank()) "" else ", notice=1")
     }
 
     /** 确认已落地，UI 收起卡片；decision 取 approved／denied／suspended。 */

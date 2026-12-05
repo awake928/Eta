@@ -1,0 +1,142 @@
+package io.github.mangi.eta.agent.tool
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 锁住执行边界的判定口径。
+ *
+ * 这张表是安全边界的唯一事实来源，改动一行就可能让某类动作静默放行，
+ * 所以每个类别至少压一条用例：命中要准（不多问），豁免要严（不漏问）。
+ */
+class ToolRiskPolicyTest {
+
+    private fun command(tool: String, value: String): ToolRisk? =
+        ToolRiskPolicy.assess(tool, JSONObject().put("command", value))
+
+    private fun write(path: String): ToolRisk? =
+        ToolRiskPolicy.assess("write_file", JSONObject().put("path", path))
+
+    @Test
+    fun `工作区内的目录删除算日常动作`() {
+        val risk = command("terminal", "rm -rf /workspace/build")
+        assertEquals("删除文件", requireNotNull(risk).category)
+        assertTrue(risk.scoped)
+    }
+
+    @Test
+    fun `工作区根目录本身不豁免`() {
+        val risk = requireNotNull(command("terminal", "rm -rf /workspace"))
+        assertFalse(risk.scoped)
+    }
+
+    @Test
+    fun `别的应用私有目录不豁免`() {
+        val risk = requireNotNull(command("terminal", "rm -rf /data/data/com.other.app"))
+        assertFalse(risk.scoped)
+    }
+
+    @Test
+    fun `卸载与清除数据永远要问`() {
+        listOf(
+            "pm uninstall com.example" to "卸载应用",
+            "cmd package uninstall com.example" to "卸载应用",
+            "pm clear com.example" to "清除应用数据",
+        ).forEach { (cmd, category) ->
+            val risk = requireNotNull(command("terminal", cmd), cmd)
+            assertEquals(category, risk.category)
+            assertFalse(risk.scoped)
+        }
+    }
+
+    @Test
+    fun `系统状态写即使目标是自己的地盘也要问`() {
+        listOf(
+            "settings put global airplane_mode_on 1",
+            "appops set com.example MANAGE_EXTERNAL_STORAGE allow",
+            "setprop persist.sys.x 1",
+            "pm disable com.example",
+            "svc power stayon true",
+        ).forEach { cmd ->
+            val risk = requireNotNull(command("terminal", cmd), cmd)
+            assertFalse(risk.scoped)
+        }
+    }
+
+    @Test
+    fun `重定向覆盖在自家地盘内放行`() {
+        val risk = requireNotNull(command("terminal", "echo hi > /data/local/tmp/eta/a.log"))
+        assertEquals("覆盖文件", risk.category)
+        assertTrue(risk.scoped)
+    }
+
+    @Test
+    fun `重定向覆盖到系统目录要问`() {
+        val risk = requireNotNull(command("terminal", "echo x > /system/etc/hosts"))
+        assertEquals("覆盖文件", risk.category)
+        assertFalse(risk.scoped)
+    }
+
+    @Test
+    fun `没有绝对路径的命令按日常工作区动作处理`() {
+        val risk = requireNotNull(command("terminal", "mv a.txt b.txt"))
+        assertEquals("移动覆盖文件", risk.category)
+        assertTrue(risk.scoped)
+    }
+
+    @Test
+    fun `家目录目标不可判定`() {
+        val risk = requireNotNull(command("terminal", "rm -rf ~/downloads"))
+        assertFalse(risk.scoped)
+    }
+
+    @Test
+    fun `带向上跳转的路径不豁免`() {
+        val risk = requireNotNull(command("terminal", "rm -rf /workspace/../data/local/tmp/eta"))
+        assertFalse(risk.scoped)
+    }
+
+    @Test
+    fun `自身进程与重启属于自断动作`() {
+        assertEquals("结束 Eta 进程", requireNotNull(command("terminal", "kill -9 $(pidof io.github.mangi.eta)")).category)
+        assertEquals("重启设备", requireNotNull(command("terminal", "reboot")).category)
+    }
+
+    @Test
+    fun `写文件只看可解析的绝对路径`() {
+        assertNull(write("notes.txt"))
+        assertNull(write("content://media/external/images/1"))
+        assertTrue(requireNotNull(write("/data/user/0/io.github.mangi.eta/files/a.db")).scoped)
+        assertFalse(requireNotNull(write("/system/build.prop")).scoped)
+        assertFalse(requireNotNull(write("/data/data/com.other.app/shared_prefs/x.xml")).scoped)
+    }
+
+    @Test
+    fun `未登记的工具直接放行`() {
+        assertNull(ToolRiskPolicy.assess("web_search", JSONObject().put("query", "rm -rf /")))
+    }
+
+    @Test
+    fun `正文宽松匹配：路径或目录名出现都算提到`() {
+        val targets = listOf("/data/local/tmp/eta/build", "/data/local/tmp/eta/x.bin")
+        assertEquals(emptyList<String>(), ToolRiskPolicy.missingFromNarrative(
+            targets,
+            "要清掉 /data/local/tmp/eta/build 和整个 x.bin",
+        ))
+        assertEquals(emptyList<String>(), ToolRiskPolicy.missingFromNarrative(
+            targets,
+            "要清掉 build 目录和 x.bin",
+        ))
+    }
+
+    @Test
+    fun `正文一个都没提到时全部返回`() {
+        val targets = listOf("/system/build.prop")
+        assertEquals(targets, ToolRiskPolicy.missingFromNarrative(targets, "清理一下临时文件"))
+        assertEquals(targets, ToolRiskPolicy.missingFromNarrative(targets, ""))
+    }
+}
