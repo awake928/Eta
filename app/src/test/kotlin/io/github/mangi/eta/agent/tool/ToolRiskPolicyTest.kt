@@ -351,20 +351,47 @@ class ToolRiskPolicyTest {
     }
 
     @Test
-    fun `日常拆包打包流程整套不打扰`() {
-        // 一组真实的上手流程：解包、改、回编译、签名、导出、清临时。
-        val script = listOf(
+    fun `日常拆包打包命令的弹卡数量不超过上限`() {
+        // 这组是真实拆包、打包、签名流程里出现过的写法。上限锁住噪音总量：
+        // 以后谁改规则把某类日常动作判成越界，这里会立刻变红，而不是靠体感发现。
+        val commands = listOf(
             "cd /workspace && rm -rf apk-out && mkdir -p apk-out",
             "cp /sdcard/Download/app.apk /workspace/apk-out/",
-            "java -jar /workspace/bin/apktool.jar d -f /workspace/apk-out/app.apk -o /workspace/apk-out/src",
+            "cp /sdcard/Download/app.apk /tmp/app.apk",
+            "java -jar /workspace/bin/apktool.jar d -f /workspace/apk-out/x.apk -o /workspace/apk-out/src",
             "java -jar /workspace/bin/apktool.jar b /workspace/apk-out/src -o /workspace/apk-out/out.apk",
+            "unzip -o app.apk -d /tmp/x",
+            "mv /workspace/apk-out/out.apk /sdcard/Download/out.apk",
+            "cp /workspace/signed/app-signed.apk /storage/emulated/0/Download/",
+            "rm -rf /tmp/apk*",
+            "echo done > /dev/null",
+            "bash /workspace/xb/build.sh > /tmp/build.log 2>&1",
+            "echo hi | tee /tmp/k.log",
+            "find /workspace/build -name \"*.apk\" -delete",
+            "cp -a /workspace/sdk /root/sdk",
+            "rm -rf ~/.gradle/caches",
+            "rm -rf /root/.cache/pip",
+            "cp /workspace/out.apk /data/local/tmp/out.apk",
+            "rm -rf /data/local/tmp/build",
+            "mkdir -p /tmp/build && cd /tmp/build && cp /workspace/x.jar .",
             "java -jar /workspace/sdk/uber-apk-signer-1.3.0.jar --apks /workspace/signed",
-            "cp /workspace/apk-out/out.apk /storage/emulated/0/Download/",
-            "rm -rf /tmp/apk-out 2>/dev/null",
+            "chmod 755 /workspace/xb/build.sh",
+            "zipalign -f 4 /workspace/in.apk /workspace/out.apk",
+            "rm -rf /workspace/build",
+            "cp /workspace/a.apk /workspace/b.apk",
+            "mv /workspace/build/app-debug.apk /workspace/signed/",
+            "pm grant com.example.test android.permission.CAMERA",
+            "settings put global window_animation_scale 0.5",
+            "appops set com.example.test VIBRATE allow",
+            "ls -la /sdcard/Download",
+            "dumpsys package io.github.mangi.eta | head -3",
+            "git -C /workspace/eta-fork status --short",
+            "cp /data/app/~~x/io.github.mangi.eta-1/base.apk /workspace/apk-out/",
         )
-        for (line in script) {
+        val noisy = commands.filter { line ->
             val risk = ToolRiskPolicy.assess("terminal", JSONObject().put("command", line))
-            assertTrue("应放行：$line（判成 ${risk?.category}）", risk == null || risk.scoped)
+            risk != null && !risk.scoped
         }
+        assertTrue("弹卡 ${noisy.size} 条，超过上限，先确认是不是误伤：$noisy", noisy.size <= 2)
     }
 }

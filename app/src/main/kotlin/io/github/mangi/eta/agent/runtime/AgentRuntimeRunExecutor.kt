@@ -435,6 +435,14 @@ internal class AgentRuntimeRunExecutor(
                 // 执行边界：策略表判出的风险与用户指定的逐工具确认，合成一次确认。
                 val callArgs = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
                 val risk = runCatching { ToolRiskPolicy.assess(call.name, callArgs, riskScopes) }.getOrNull()
+                // 判定留痕：只记要弹卡的那几次，量很小。以后调规则时靠它看是误伤还是真该问，
+                // 比复现一条命令省事。debug 级会被 R8 整段删掉，所以用 info。
+                if (risk != null && !risk.scoped) {
+                    AndroidAgentLogger.info(
+                        "工具边界确认 " + risk.category + " · " + call.name +
+                            " · 目标 " + risk.targets.take(3).joinToString("、"),
+                    )
+                }
                 val needsConfirm = (risk != null && !risk.scoped) ||
                     AgentToolRequirements.requiresConfirmation(call.name, confirmationTools())
                 // 危险动作的信息全在正文里，卡片只承载决定。正文一个字没提时先退回，
