@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -61,6 +62,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -89,12 +91,14 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.voice.AssistantAttachmentPick
 import io.github.mangi.eta.ui.components.chat.AttachmentMenu
 import io.github.mangi.eta.ui.components.chat.PendingFileReferenceStrip
-import io.github.mangi.eta.ui.components.chat.rememberDataUrlBitmap
+import io.github.mangi.eta.ui.components.chat.decodeDataUrlBitmap
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -476,7 +480,12 @@ private fun AssistantAttachmentPreviews(attachments: AssistantAttachmentsUi, col
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.controlSurface),
                 ) {
-                    rememberDataUrlBitmap(image.dataUrl)?.let { bitmap ->
+                    // A new draft has no cached bitmap. Keep the first frame (and the
+                    // keyboard opening animation) free of Base64 and bitmap decoding.
+                    val preview by produceState<ImageBitmap?>(null, image.id) {
+                        value = withContext(Dispatchers.Default) { decodeDataUrlBitmap(image.dataUrl) }
+                    }
+                    preview?.let { bitmap ->
                         Image(
                             bitmap = bitmap,
                             contentDescription = stringResource(R.string.chat_image_attachment),

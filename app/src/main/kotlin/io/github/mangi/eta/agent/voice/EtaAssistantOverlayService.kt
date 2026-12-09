@@ -613,7 +613,12 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         attachmentRequest = null
         if (request.ready && request.pick != null) {
             val view = windowView ?: return
-            updateSoftInput(visible = request.restoreIme)
+            // Let the composer restore the keyboard once it owns window focus. Asking
+            // the window manager to show it as well competes with the picker transition.
+            updateSoftInputState(
+                if (request.restoreIme) WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
+                else WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN,
+            )
             if (!request.restoreIme) inputFocusRequestKey = -1
             view.visibility = View.VISIBLE
             view.requestFocus()
@@ -987,16 +992,16 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         }
     }
 
-    private fun updateSoftInput(visible: Boolean) {
+    private fun updateSoftInput(visible: Boolean) = updateSoftInputState(
+        if (visible) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+        else WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN,
+    )
+
+    private fun updateSoftInputState(state: Int) {
         val wm = windowManager ?: return
         val view = windowView ?: return
         val params = windowParams ?: return
-        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
-            if (visible) {
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
-            } else {
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-            }
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or state
         runCatching { wm.updateViewLayout(view, params) }
     }
 
