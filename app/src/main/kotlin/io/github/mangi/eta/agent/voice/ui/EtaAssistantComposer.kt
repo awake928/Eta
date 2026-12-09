@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -79,6 +78,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -199,9 +199,13 @@ private fun AssistantInputBar(
         keyboard?.show()
     }
     var textFocused by remember { mutableStateOf(false) }
-    val inputHighlighted = textFocused || keyboardVisible || speech.holdToTalk
+    val keyboardDocked = keyboardVisible && state.messages.isEmpty()
     val inputBackground by animateColorAsState(
-        targetValue = if (inputHighlighted) colors.focusedInput else colors.input,
+        targetValue = when {
+            keyboardDocked -> GlassTopAppBarDefaults.buttonFill().copy(alpha = if (colors.dark) 0.94f else 0.96f)
+            textFocused || keyboardVisible || speech.holdToTalk -> colors.focusedInput
+            else -> colors.input
+        },
         animationSpec = tween(190, easing = LinearOutSlowInEasing),
         label = "assistant_input_background",
     )
@@ -212,7 +216,6 @@ private fun AssistantInputBar(
         animationSpec = tween(210, easing = FastOutSlowInEasing),
         label = "assistant_input_highlight",
     )
-    val composerShape = remember { RoundedCornerShape(24.dp) }
     val contentColor = colors.inputPrimary
     val hintColor = if (speech.holdToTalk) colors.accent else colors.inputTertiary
     val glyphKind = when {
@@ -263,28 +266,11 @@ private fun AssistantInputBar(
     Row(
         modifier = modifier
             .heightIn(min = 56.dp)
-            .assistantCapsule(
-                surfaceColor = inputBackground,
-                strokeColor = if (colors.inputStrokeTop.alpha > 0f) colors.inputStrokeTop else colors.chipStroke,
-                strokeColorBottom = colors.inputStrokeBottom,
-                strokeWidth = 0.75.dp,
+            .assistantComposerSurface(
+                surfaceColor = { inputBackground },
                 dark = colors.dark,
-                elevation = AssistantCapsuleElevation.Composer,
-                highlightProgress = highlightProgress,
-                highlightColor = colors.accent.copy(alpha = if (colors.dark) 0.44f else 0.30f),
-                interactive = true,
-                // 与本体对话页输入栏同形：24dp 圆角矩形，不再用整圆胶囊。
-                shape = composerShape,
-            )
-            // 顶部一道极淡的高光，补上面板纯黑时缺少的玻璃层次。
-            .background(
-                brush = Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0f to Color.White.copy(alpha = if (colors.dark) 0.05f else 0.62f),
-                        0.5f to Color.Transparent,
-                    ),
-                ),
-                shape = composerShape,
+                recordingProgress = { highlightProgress },
+                recordingColor = colors.accent.copy(alpha = if (colors.dark) 0.44f else 0.30f),
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
