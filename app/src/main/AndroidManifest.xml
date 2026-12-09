@@ -109,6 +109,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".agent.voice.EtaAssistantAttachmentPickerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="${applicationId}.assistantAttachmentPicker"
+            android:theme="@style/Theme.EtaAssistantAttachmentPicker" />
+
         <service
             android:name=".agent.voice.EtaVoiceInteractionService"
             android:exported="true"

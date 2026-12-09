@@ -29,6 +29,12 @@ import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -50,6 +56,17 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.device.AgentFileReferenceGateway
+import io.github.mangi.eta.agent.media.AgentImageCodec
+import io.github.mangi.eta.agent.model.AgentFileReference
+import io.github.mangi.eta.agent.model.AgentFileReferenceKind
+import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
+import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
+import io.github.mangi.eta.agent.voice.ui.AssistantAttachmentsUi
+import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.ui.model.PendingFileReferenceUi
+import io.github.mangi.eta.ui.model.PendingImageUi
+import java.io.File
 import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
@@ -72,6 +89,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -157,6 +175,28 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private var inputFocusRequestKey by mutableIntStateOf(-1)
     private var uiState by mutableStateOf(EtaVoiceUiState())
 
+    private data class DraftImage(
+        val preview: PendingImageUi,
+        val original: AgentModelClient.ModelImage,
+    )
+
+    private class AttachmentRequest(
+        val id: String,
+        val generation: Long,
+        val pick: AssistantAttachmentPick?,
+        val restoreIme: Boolean,
+        var ready: Boolean = false,
+        var processing: Boolean = false,
+    )
+
+    private var attachmentRequest by mutableStateOf<AttachmentRequest?>(null)
+    private var draftImages by mutableStateOf(emptyList<DraftImage>())
+    private var draftFiles by mutableStateOf(emptyList<PendingFileReferenceUi>())
+    private var dismissAttachmentMenu: (() -> Boolean)? = null
+    private val overlayNavigationOwner = object : NavigationEventDispatcherOwner {
+        override val navigationEventDispatcher = NavigationEventDispatcher()
+    }
+
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateRegistryController.savedStateRegistry
@@ -235,6 +275,10 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         }
         // 长按电源键的按下/松开或双路派发可能跨越 1s 去重窗后再次到达，
         // 浮窗仍处于刚唤起的初始空闲态时直接合并，避免重建窗口重播入场光效。
+        if (attachmentRequest?.pick != null) {
+            if (entryScreenContext?.id != screenContextId) EtaAssistantScreenContexts.release(screenContextId)
+            return
+        }
         if (isFreshVisibleEntry()) {
             if (entryScreenContext == null && screenContextId != null) {
                 entryScreenContext = EtaAssistantScreenContexts.find(screenContextId)
@@ -362,10 +406,12 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                 .collectAsStateWithLifecycle(initialValue = AppearanceSettings())
             AgentAppTheme(
                 appearance = appearance,
+                provideGlassHost = true,
             ) {
                 // ColorOS 在 Overlay 窗口切换期间可能短暂使用软件画布；RuntimeShader
                 // 无法在该画布绘制，因此浮窗统一使用 Miuix 的圆角回退路径。
                 CompositionLocalProvider(LocalSquircleEnabled provides false,
+                    LocalNavigationEventDispatcherOwner provides overlayNavigationOwner,
                     LocalSpeechPlayback provides playback,
                     LocalSpeechPlaybackEnabled provides (speechSettings?.let { it.tts != TtsProvider.NONE } == true)) {
                     SpeechPlaybackErrors(playback)
@@ -410,6 +456,17 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                         },
                         onSuggestionClick = ::submitPrompt,
                         onSubmit = ::submitInput,
+                        attachments = AssistantAttachmentsUi(
+                            enabled = true,
+                            busy = attachmentRequest != null,
+                            images = draftImages.map { it.preview },
+                            files = draftFiles,
+                            onPick = ::openAttachmentPicker,
+                            onPath = ::attachPath,
+                            onRemoveImage = ::removeDraftImage,
+                            onRemoveFile = { id -> draftFiles = draftFiles.filterNot { it.id == id } },
+                        ),
+                        onAttachmentDismissHandlerChanged = { dismissAttachmentMenu = it },
                         onStop = ::stopCurrentRun,
                         onClose = ::dismissAndStop,
                         canOpenConversation = activeRunId == null &&
@@ -477,7 +534,9 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             AndroidAgentLogger.warn("Eta assistant overlay back dispatcher unavailable")
             return
         }
-        val callback = OnBackInvokedCallback(::dismissAndStop)
+        val callback = OnBackInvokedCallback {
+            if (dismissAttachmentMenu?.invoke() != true) dismissAndStop()
+        }
         dispatcher.registerOnBackInvokedCallback(
             OnBackInvokedDispatcher.PRIORITY_OVERLAY,
             callback,
@@ -503,15 +562,207 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         inputFocusRequestKey++
     }
 
+    private fun newAttachmentRequest(pick: AssistantAttachmentPick?): AttachmentRequest? {
+        val view = windowView ?: return null
+        if (attachmentRequest != null || activeRunId != null || speechState.active ||
+            handoffInProgress || handoffExitRequested || dismissalJob?.isActive == true) return null
+        val imeVisible = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        return AttachmentRequest(UUID.randomUUID().toString(), entryGeneration, pick, imeVisible).also {
+            attachmentRequest = it
+        }
+    }
+
+    private fun openAttachmentPicker(pick: AssistantAttachmentPick) {
+        val request = newAttachmentRequest(pick) ?: return
+        try {
+            startActivity(EtaAssistantAttachmentPickerActivity.intent(this, request.id, pick))
+        } catch (e: Exception) {
+            finishAttachmentRequest(request)
+            attachmentToast(R.string.capability_import_failed)
+            return
+        }
+        // Only time out the Activity launch, not the user's time inside the picker.
+        scope.launch(Dispatchers.Main.immediate) {
+            delay(HANDOFF_TIMEOUT_MS)
+            if (isCurrentAttachmentRequest(request) && !request.ready) {
+                finishAttachmentRequest(request)
+                attachmentToast(R.string.capability_import_failed)
+            }
+        }
+    }
+
+    private fun isCurrentAttachmentRequest(request: AttachmentRequest): Boolean =
+        attachmentRequest === request && request.generation == entryGeneration && windowView != null
+
+    private fun prepareAttachmentPicker(id: String): Boolean {
+        val request = attachmentRequest?.takeIf { it.id == id && it.pick != null } ?: return false
+        if (!isCurrentAttachmentRequest(request) || request.processing) return false
+        if (!request.ready) {
+            request.ready = true
+            val view = windowView ?: return false
+            (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
+                ?.hideSoftInputFromWindow(view.windowToken, 0)
+            view.visibility = View.INVISIBLE
+        }
+        return true
+    }
+
+    private fun finishAttachmentRequest(request: AttachmentRequest) {
+        if (!isCurrentAttachmentRequest(request)) return
+        attachmentRequest = null
+        if (request.ready && request.pick != null) {
+            val view = windowView ?: return
+            updateSoftInput(visible = request.restoreIme)
+            if (!request.restoreIme) inputFocusRequestKey = -1
+            view.visibility = View.VISIBLE
+            view.requestFocus()
+            if (request.restoreIme) inputFocusRequestKey++
+        }
+    }
+
+    private fun attachPath(path: String) {
+        val request = newAttachmentRequest(null) ?: return
+        importAttachments(request, emptyList(), path) {}
+    }
+
+    private fun importAttachments(
+        request: AttachmentRequest,
+        uris: List<Uri>,
+        path: String? = null,
+        onConsumed: () -> Unit,
+    ) {
+        if (!isCurrentAttachmentRequest(request) || request.processing) {
+            onConsumed()
+            return
+        }
+        if (path == null && uris.isEmpty()) {
+            finishAttachmentRequest(request)
+            onConsumed()
+            return
+        }
+        request.processing = true
+        // The bridge holds temporary URI grants until this coroutine completes.
+        val availableImages = (MAX_DRAFT_IMAGES - draftImages.size).coerceAtLeast(0)
+        scope.launch(Dispatchers.Main.immediate) {
+            val staged = mutableListOf<DraftImage>()
+            var committed = false
+            try {
+                val references = mutableListOf<AgentFileReference>()
+                var failure: Int? = null
+                withContext(Dispatchers.IO) {
+                    if (request.pick == AssistantAttachmentPick.IMAGE) {
+                        if (uris.size > availableImages) failure = R.string.runtime_err_image_max_count
+                        for (uri in uris.take(availableImages)) {
+                            when (val result = AgentImageCodec.stageAttachment(applicationContext, uri.toString(), "user_attach")) {
+                                AgentImageCodec.StageResult.InsufficientStorage -> {
+                                    failure = R.string.capability_import_insufficient_storage
+                                    break
+                                }
+                                AgentImageCodec.StageResult.InvalidImage -> {
+                                    failure = R.string.state_ui_unable_to_read_this_image_please_try_again_or_us_d94978
+                                }
+                                is AgentImageCodec.StageResult.Success -> {
+                                    val image = result.image
+                                    val preview = AgentImageCodec.previewFromReference(applicationContext, image)
+                                    if (preview == null) {
+                                        deleteStagedImage(image)
+                                        failure = R.string.state_ui_unable_to_read_this_image_please_try_again_or_us_d94978
+                                    } else {
+                                        staged += DraftImage(
+                                            PendingImageUi(UUID.randomUUID().toString(), image.reference, preview.reference, image.mimeType),
+                                            image,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        val gateway = AgentFileReferenceGateway(applicationContext, AndroidAgentLogger)
+                        val resolutions = if (path != null) {
+                            listOf(gateway.resolveAbsolutePath(path))
+                        } else {
+                            val kind = if (request.pick == AssistantAttachmentPick.FOLDER) {
+                                AgentFileReferenceKind.Directory
+                            } else {
+                                AgentFileReferenceKind.File
+                            }
+                            uris.map { gateway.resolveDocumentUri(it, kind) }
+                        }
+                        for (result in resolutions) when (result) {
+                            is AgentFileReferenceGateway.Resolution.Success -> references += result.reference
+                            is AgentFileReferenceGateway.Resolution.Failure -> failure = when (result.error) {
+                                AgentFileReferenceGateway.Error.InsufficientStorage -> R.string.capability_import_insufficient_storage
+                                AgentFileReferenceGateway.Error.UnsupportedDocumentProvider,
+                                AgentFileReferenceGateway.Error.AccessDenied -> R.string.capability_import_denied
+                                else -> R.string.capability_import_failed
+                            }
+                        }
+                    }
+                }
+                if (!isCurrentAttachmentRequest(request)) return@launch
+                draftImages = draftImages + staged
+                val known = draftFiles.mapTo(mutableSetOf()) { it.reference.absolutePath }
+                draftFiles = draftFiles + references.filter { known.add(it.absolutePath) }.map {
+                    PendingFileReferenceUi(UUID.randomUUID().toString(), it)
+                }
+                committed = true
+                failure?.let { attachmentToast(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (isCurrentAttachmentRequest(request)) attachmentToast(R.string.capability_import_failed)
+            } finally {
+                if (!committed) staged.forEach { deleteStagedImage(it.original) }
+                finishAttachmentRequest(request)
+                onConsumed()
+            }
+        }
+    }
+
+    private fun attachmentToast(message: Int) {
+        val text = if (message == R.string.runtime_err_image_max_count) getString(message, MAX_DRAFT_IMAGES)
+            else getString(message)
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun deleteStagedImage(image: AgentModelClient.ModelImage) {
+        val file = File(image.reference)
+        if (file.parentFile == File(filesDir, "agent-attachments/images")) runCatching { file.delete() }
+    }
+
+    private fun removeDraftImage(id: String) {
+        val removed = draftImages.firstOrNull { it.preview.id == id } ?: return
+        draftImages = draftImages.filterNot { it.preview.id == id }
+        deleteStagedImage(removed.original)
+    }
+
     private fun submitInput() {
         val prompt = inputText.text.toString().trim()
-        if (prompt.isBlank() || activeRunId != null) return
-        submitPrompt(prompt)
+        if (prompt.isBlank() || activeRunId != null || attachmentRequest != null) return
+        val references = draftFiles.map { it.reference }
+        if (!AgentFileReferencePolicy.canSend(
+                references,
+                Prefs.isEnabled(Prefs.Keys.AGENT_TERMINAL_TOOLS) &&
+                    (Prefs.isToolEnabled("read_file") || Prefs.isToolEnabled("terminal")),
+            )) {
+            attachmentToast(R.string.state_ui_file_path_reference_requires_opening_the_termina_deca4c)
+            return
+        }
+        val images = draftImages
+        draftImages = emptyList()
+        draftFiles = emptyList()
+        submitPromptInternal(AgentFileReferencePromptCodec.format(prompt, references), fromSpeech = false,
+            attachments = images, title = prompt)
     }
 
     private fun submitPrompt(prompt: String) = submitPromptInternal(prompt, fromSpeech = false)
 
-    private fun submitPromptInternal(prompt: String, fromSpeech: Boolean) {
+    private fun submitPromptInternal(
+        prompt: String,
+        fromSpeech: Boolean,
+        attachments: List<DraftImage> = emptyList(),
+        title: String = prompt,
+    ) {
         val normalized = prompt.trim()
         if (normalized.isBlank() || activeRunId != null) return
         entryInputPending = false
@@ -528,18 +779,19 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             messages = uiState.messages + UserMessageUi(
                 id = "user-$runId",
                 content = normalized,
+                images = attachments.map { it.preview.dataUrl },
             ),
         )
         updateSoftInput(visible = false)
         runJob = scope.launch {
             val speechConfig = if (fromSpeech) SpeechSettingsRepository.settings() else null
             val screen = capture?.snapshot() ?: EtaAssistantScreenContext.Snapshot()
-            val runImages = listOfNotNull(screen.image)
+            val runImages = attachments.map { it.original } + listOfNotNull(screen.image)
             val config = AgentModelClient.loadConfig()
             val payload = AgentExternalArchivePayload(
                 userText = normalized,
                 conversationKey = conversationKey,
-                title = normalized.take(40),
+                title = title.trim().take(40),
             )
             val result = runtimeClient.run(
                 request = AgentRuntimeWire.RunRequest(
@@ -754,6 +1006,11 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     }
 
     private fun removeWindow(onComplete: ((Boolean) -> Unit)? = null) {
+        attachmentRequest = null
+        dismissAttachmentMenu = null
+        draftImages.forEach { deleteStagedImage(it.original) }
+        draftImages = emptyList()
+        draftFiles = emptyList()
         entryShownUptimeMs = 0L
         entryInputPending = false
         playback.stop()
@@ -902,6 +1159,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         private const val EXTRA_SCREEN_CONTEXT_ID = "assistant_screen_context_id"
         private const val ACTION_HANDOFF_READY = "io.github.mangi.eta.agent.voice.HANDOFF_READY"
         private const val HANDOFF_TIMEOUT_MS = 5_000L
+        // Runtime admits eight images per turn; reserve one for the automatic screenshot.
+        private const val MAX_DRAFT_IMAGES = 7
         // 交接退出留出更宽的余量，等主界面首帧落屏后再撤浮层。
         private const val HANDOFF_EXIT_DURATION_MS = 340L
         private const val HANDOFF_REQUEST_CODE = 0x455441
@@ -914,6 +1173,24 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
 
         @Volatile
         private var activeService: EtaAssistantOverlayService? = null
+
+        fun onAttachmentPickerReady(requestId: String): Boolean =
+            activeService?.prepareAttachmentPicker(requestId) == true
+
+        fun onAttachmentPickerResult(requestId: String, uris: List<Uri>, onConsumed: () -> Unit) {
+            val service = activeService
+            val request = service?.attachmentRequest?.takeIf { it.id == requestId && it.ready }
+            if (service == null || request == null) onConsumed()
+            else service.importAttachments(request, uris, onConsumed = onConsumed)
+        }
+
+        fun onAttachmentPickerClosed(requestId: String) {
+            val service = activeService ?: return
+            val request = service.attachmentRequest?.takeIf { it.id == requestId } ?: return
+            service.finishAttachmentRequest(request)
+        }
+
+        fun isPickingAttachment(): Boolean = activeService?.attachmentRequest?.pick != null
 
         fun hasFreshVisibleEntry(nowUptimeMs: Long = SystemClock.uptimeMillis()): Boolean =
             activeService?.isFreshVisibleEntry(nowUptimeMs) == true

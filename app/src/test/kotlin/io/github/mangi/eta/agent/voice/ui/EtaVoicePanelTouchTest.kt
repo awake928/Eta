@@ -11,11 +11,11 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ComposeView
@@ -31,6 +31,7 @@ import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.app.AgentAppTheme
 import io.github.mangi.eta.ui.model.AgentMessageUi
+import io.github.mangi.eta.ui.model.PendingImageUi
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -376,14 +377,52 @@ class EtaVoicePanelTouchTest {
             panel.assertTopCornerShadowNoRectangularCut()
         }
 
+    @Test
+    fun loadingAttachmentBlocksTextSendWithoutReplacingTheMicrophone() = withPanel(
+        attachments = AssistantAttachmentsUi(
+            enabled = true,
+            busy = true,
+            images = listOf(PendingImageUi("image", "", "", "image/png")),
+        ),
+    ) { panel ->
+        assertTrue(panel.hasActionDescription(R.string.ui_remove_image_089db3))
+        panel.clickActionDescription(R.string.voice_tap_to_speak)
+        assertEquals(1, panel.microphoneStarts)
+
+        panel.input.setTextAndPlaceCursorAtEnd("Use the attachment")
+        panel.advance(2)
+        assertTrue(panel.isActionDisabled(R.string.voice_send))
+        assertEquals(0, panel.submitted)
+
+        panel.attachments.value = panel.attachments.value.copy(busy = false)
+        panel.advance(2)
+        panel.clickActionDescription(R.string.voice_send)
+        assertEquals(1, panel.submitted)
+    }
+
+    @Test
+    fun backDismissesTheAttachmentMenuWithoutClosingThePanel() = withPanel(
+        attachments = AssistantAttachmentsUi(enabled = true),
+    ) { panel ->
+        panel.clickActionDescription(R.string.ui_add_attachment_dba9e8)
+        panel.advance(2)
+        assertTrue(panel.dismissAttachmentOverlay?.invoke() == true)
+        panel.advance(2)
+        assertEquals(null, panel.dismissAttachmentOverlay)
+        assertEquals(0, panel.closed)
+    }
+
     private fun withPanel(
         recognitionEnabled: Boolean = true,
         initialFrames: Int = 180,
         appearance: AppearanceSettings = AppearanceSettings(),
+        attachments: AssistantAttachmentsUi = AssistantAttachmentsUi(),
         block: (Panel) -> Unit,
     ) {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
-        val panel = Panel(controller.get(), recognitionEnabled, appearance) { controller.windowFocusChanged(true) }
+        val panel = Panel(controller.get(), recognitionEnabled, appearance, attachments) {
+            controller.windowFocusChanged(true)
+        }
         try {
             panel.advance(initialFrames)
             block(panel)
@@ -397,8 +436,13 @@ class EtaVoicePanelTouchTest {
         val activity: ComponentActivity,
         recognitionEnabled: Boolean,
         appearance: AppearanceSettings,
+        initialAttachments: AssistantAttachmentsUi,
         private val onGainWindowFocus: () -> Unit,
     ) {
+        val input = TextFieldState()
+        val attachments = mutableStateOf(initialAttachments)
+        var dismissAttachmentOverlay: (() -> Boolean)? = null
+        var submitted = 0
         val state = mutableStateOf(EtaVoiceUiState())
         val speech = mutableStateOf(EtaSpeechState())
         val recognitionEnabled = mutableStateOf(recognitionEnabled)
@@ -427,7 +471,7 @@ class EtaVoicePanelTouchTest {
             val view = ComposeView(activity)
             view.setParentCompositionContext(recomposer)
             view.setContent {
-                AgentAppTheme(appearance) {
+                AgentAppTheme(appearance, provideGlassHost = initialAttachments.enabled) {
                     CompositionLocalProvider(
                         LocalSquircleEnabled provides false,
                         LocalSoftwareKeyboardController provides keyboard,
@@ -435,7 +479,7 @@ class EtaVoicePanelTouchTest {
                         EtaVoicePanel(
                             speechLevel = { 0f },
                             state = state.value,
-                            input = remember { TextFieldState() },
+                            input = input,
                             speech = speech.value,
                             recognitionEnabled = this.recognitionEnabled.value,
                             entranceComplete = entranceComplete.value,
@@ -462,10 +506,12 @@ class EtaVoicePanelTouchTest {
                             exitRequested = false,
                             onInputEdited = {},
                             onSuggestionClick = {},
-                            onSubmit = {},
+                            onSubmit = { submitted++ },
                             onStop = {},
                             onClose = { closed++ },
                             onOpenConversation = { opened++ },
+                            attachments = attachments.value,
+                            onAttachmentDismissHandlerChanged = { dismissAttachmentOverlay = it },
                         )
                     }
                 }
@@ -668,6 +714,9 @@ class EtaVoicePanelTouchTest {
         fun hasMicrophone(): Boolean = hasActionDescription(R.string.voice_tap_to_speak)
 
         fun hasActionDescription(resId: Int): Boolean = findByDescription(resId) != null
+
+        fun isActionDisabled(resId: Int): Boolean =
+            findByDescription(resId)?.config?.getOrNull(SemanticsProperties.Disabled) != null
 
         fun clickActionDescription(resId: Int) {
             val node = requireNotNull(findByDescription(resId))

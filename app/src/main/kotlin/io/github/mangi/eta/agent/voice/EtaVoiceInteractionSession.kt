@@ -90,6 +90,7 @@ internal class EtaVoiceInteractionSession(context: Context) : VoiceInteractionSe
     }
 
     override fun onCloseSystemDialogs() {
+        if (EtaAssistantOverlayService.isPickingAttachment()) return
         EtaAssistantOverlayService.dismiss(context)
         hide()
     }
