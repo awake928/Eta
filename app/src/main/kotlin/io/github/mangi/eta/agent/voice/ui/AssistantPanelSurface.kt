@@ -28,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -68,12 +67,6 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
-import top.yukonga.miuix.kmp.material.GlassShadows
-import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.drawEdgeStroke
-import top.yukonga.miuix.kmp.material.drawGlassShadow
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.getValue
 
@@ -94,6 +87,9 @@ internal data class EtaVoicePanelColors(
     val tertiary: Color,
     val panelSpecular: Color,
     val chipStroke: Color,
+    /** 输入框描边上下两端颜色：键盘按键是上亮下暗，输入框跟同一套语言。 */
+    val inputStrokeTop: Color = Color.Unspecified,
+    val inputStrokeBottom: Color = Color.Unspecified,
     val idleScrim: Color,
     val sheetScrim: Color,
     val voiceBottomCushion: Color,
@@ -131,6 +127,8 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 tertiary = Color(0x36FFFFFF),
                 panelSpecular = Color(0x29FFFFFF),
                 chipStroke = Color(0x1EFFFFFF),
+                inputStrokeTop = Color(0x24FFFFFF),
+                inputStrokeBottom = Color(0x0FFFFFFF),
                 idleScrim = Color(0x18000000),
                 sheetScrim = Color(0x59000000),
                 voiceBottomCushion = Color(0xBA060810),
@@ -154,6 +152,8 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 tertiary = Color(0x2411141A),
                 panelSpecular = Color(0xEBFFFFFF),
                 chipStroke = Color(0x12000000),
+                inputStrokeTop = Color(0x1A000000),
+                inputStrokeBottom = Color(0x0A000000),
                 idleScrim = Color(0x0A000000),
                 sheetScrim = Color(0x30000000),
                 // 语音态底部以渐进暗调柔化桌面 Dock 高饱和图标，让底部流光与悬浮胶囊干净浮现。
@@ -418,48 +418,6 @@ private fun sampleQuarterLpCorner(radiusPx: Float, cornerWeight: Float): FloatAr
     return coords
 }
 
-/**
- * 借用会话搜索框的玻璃投影和边缘光，不采样浮窗背后的其他 App。
- * ColorOS 切换浮窗时可能传入软件画布；那一帧保留同一轮廓和渐变细边。
- */
-@Composable
-internal fun Modifier.assistantComposerSurface(
-    surfaceColor: () -> Color,
-    dark: Boolean,
-    recordingProgress: () -> Float,
-    recordingColor: Color,
-): Modifier {
-    val shape = remember { GlassShape(24.dp, smoothing = 0f) }
-    val edge = GlassTopAppBarDefaults.buttonStroke()
-    val shadersSupported = isRuntimeShaderSupported()
-    return this.drawWithCache {
-        val outline = shape.createOutline(size, layoutDirection, this)
-        val keyline = if (dark) Color(0x12FFFFFF) else Color(0x16000000)
-        val fallbackRim = Brush.verticalGradient(
-            0f to if (dark) Color(0x36FFFFFF) else Color(0xD9FFFFFF),
-            0.55f to Color.Transparent,
-        )
-        val keylineWidth = Stroke(width = 0.65.dp.toPx())
-        val fallbackWidth = Stroke(width = 1.25.dp.toPx())
-        val recordingWidth = Stroke(width = 1.15.dp.toPx())
-        onDrawBehind {
-            val hardware = shadersSupported && drawContext.canvas.nativeCanvas.isHardwareAccelerated
-            if (hardware) drawGlassShadow(shape, GlassShadows.Regular, alpha = 1f)
-            drawOutline(outline, surfaceColor())
-            drawOutline(outline, keyline, style = keylineWidth)
-            if (hardware) {
-                drawEdgeStroke(shape, edge)
-            } else {
-                drawOutline(outline, fallbackRim, style = fallbackWidth)
-            }
-            val progress = recordingProgress()
-            if (progress > 0.01f) {
-                drawOutline(outline, recordingColor.copy(alpha = recordingColor.alpha * progress), style = recordingWidth)
-            }
-        }
-    }.clip(shape)
-}
-
 internal enum class AssistantCapsuleElevation {
     Composer,
     Chip,
@@ -482,6 +440,7 @@ internal fun Modifier.assistantCapsule(
     pressMotion: AssistantPressMotion? = null,
     shape: Shape = CircleShape,
     strokeWidth: Dp = 0.75.dp,
+    strokeColorBottom: Color = Color.Unspecified,
 ): Modifier {
     val shadow = when (elevation) {
         AssistantCapsuleElevation.Composer -> Shadow(
@@ -517,7 +476,17 @@ internal fun Modifier.assistantCapsule(
             val outline = shape.createOutline(size, layoutDirection, this)
             drawOutline(outline, surfaceColor)
             if (strokeColor.alpha > 0f) {
-                drawOutline(outline, strokeColor, style = Stroke(width = strokeWidth.toPx()))
+                val stroke = Stroke(width = strokeWidth.toPx())
+                if (strokeColorBottom.alpha > 0f) {
+                    // 上亮下暗：和键盘按键同一套受光方向。
+                    drawOutline(
+                        outline,
+                        Brush.verticalGradient(listOf(strokeColor, strokeColorBottom)),
+                        style = stroke,
+                    )
+                } else {
+                    drawOutline(outline, strokeColor, style = stroke)
+                }
             }
             if (highlightProgress > 0.01f && highlightColor != Color.Unspecified) {
                 drawOutline(

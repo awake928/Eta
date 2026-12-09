@@ -235,7 +235,7 @@ internal fun EtaVoicePanel(
 
                 val textCushion = scrimProgress.value * textCushionAlpha * exitFade
                 if (textCushion > 0.005f) {
-                    // IME inset 只有高度，没有键盘轮廓。渐变跨过键盘上沿延伸到底，避免在圆角外露出硬横线。
+                    // 仅在输入胶囊与软键盘交界处铺一层柔和羽化托底，避免大面积灰雾截断壁纸。
                     val bandPx = 136.dp.toPx()
                     val startY = (size.height - bottomInsetPx - bandPx).coerceAtLeast(0f)
                     drawRect(
