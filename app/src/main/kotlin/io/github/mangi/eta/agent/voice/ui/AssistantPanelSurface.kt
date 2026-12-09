@@ -98,7 +98,6 @@ internal data class EtaVoicePanelColors(
     val sheetScrim: Color,
     val voiceBottomCushion: Color,
     val textBottomCushion: Color,
-    val keyboardCushion: Color,
 )
 
 @Composable
@@ -136,7 +135,6 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 sheetScrim = Color(0x59000000),
                 voiceBottomCushion = Color(0xBA060810),
                 textBottomCushion = Color(0x880D1017),
-                keyboardCushion = Color(0xF00D0D0E),
             )
         } else {
             EtaVoicePanelColors(
@@ -161,7 +159,6 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 // 语音态底部以渐进暗调柔化桌面 Dock 高饱和图标，让底部流光与悬浮胶囊干净浮现。
                 voiceBottomCushion = Color(0x98080B14),
                 textBottomCushion = Color(0x7CF3F5F9),
-                keyboardCushion = Color(0xECE9EAF0),
             )
         }
     }

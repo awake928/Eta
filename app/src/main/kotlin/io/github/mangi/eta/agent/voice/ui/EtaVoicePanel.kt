@@ -209,9 +209,10 @@ internal fun EtaVoicePanel(
                     drawRect(baseScrim.copy(alpha = scrimAlpha))
                 }
 
-                val imeBottomPx = imeInsets.getBottom(this)
-                val navigationBottomPx = navigationInsets.getBottom(this)
-                val bottomInsetPx = maxOf(imeBottomPx, navigationBottomPx).toFloat()
+                val bottomInsetPx = maxOf(
+                    imeInsets.getBottom(this),
+                    navigationInsets.getBottom(this),
+                ).toFloat()
 
                 val voiceCushion = scrimProgress.value * voiceCushionAlpha * exitFade
                 if (voiceCushion > 0.005f) {
@@ -234,27 +235,20 @@ internal fun EtaVoicePanel(
 
                 val textCushion = scrimProgress.value * textCushionAlpha * exitFade
                 if (textCushion > 0.005f) {
-                    // 用正在变化的 IME inset 做过渡：键盘就位后，最实的一端落在键盘上沿，
-                    // 而不是落在被键盘遮住的屏幕底部。语音态与回复面板仍走原来的托底。
-                    val docked = ((imeBottomPx - navigationBottomPx) / 96.dp.toPx()).coerceIn(0f, 1f)
-                    val endY = (size.height - imeBottomPx * docked).coerceAtLeast(0f)
-                    val startY = (endY - (136f - 24f * docked).dp.toPx() - navigationBottomPx * (1f - docked))
-                        .coerceAtLeast(0f)
-                    val tint = lerp(colors.textBottomCushion, colors.keyboardCushion, docked)
-                    val tintAlpha = tint.alpha * textCushion
-                    if (endY > startY) {
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to tint.copy(alpha = 0f),
-                                0.58f to tint.copy(alpha = tintAlpha * 0.50f),
-                                1f to tint.copy(alpha = tintAlpha),
-                                startY = startY,
-                                endY = endY,
-                            ),
-                            topLeft = Offset(0f, startY),
-                            size = Size(size.width, endY - startY),
-                        )
-                    }
+                    // IME inset 只有高度，没有键盘轮廓。渐变跨过键盘上沿延伸到底，避免在圆角外露出硬横线。
+                    val bandPx = 136.dp.toPx()
+                    val startY = (size.height - bottomInsetPx - bandPx).coerceAtLeast(0f)
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.58f to colors.textBottomCushion.copy(alpha = colors.textBottomCushion.alpha * 0.50f * textCushion),
+                            1f to colors.textBottomCushion.copy(alpha = colors.textBottomCushion.alpha * textCushion),
+                            startY = startY,
+                            endY = size.height,
+                        ),
+                        topLeft = Offset(0f, startY),
+                        size = Size(size.width, size.height - startY),
+                    )
                 }
             },
     ) {
