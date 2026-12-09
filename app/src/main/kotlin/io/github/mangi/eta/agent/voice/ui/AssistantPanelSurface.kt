@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -68,10 +69,8 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.drawEdgeStroke
 import top.yukonga.miuix.kmp.material.drawGlassShadow
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -419,8 +418,8 @@ private fun sampleQuarterLpCorner(radiusPx: Float, cornerWeight: Float): FloatAr
 }
 
 /**
- * 借用会话搜索框的玻璃投影和边缘光，不采样浮窗背后的其他 App。
- * ColorOS 切换浮窗时可能传入软件画布；那一帧保留同一轮廓和渐变细边。
+ * 用低对比的框面渐变和上沿柔光表现磨砂，不采样浮窗背后的其他 App。
+ * 渐变与细边在软件画布上也能绘制，只有玻璃投影依赖硬件。
  */
 @Composable
 internal fun Modifier.assistantComposerSurface(
@@ -429,28 +428,54 @@ internal fun Modifier.assistantComposerSurface(
     recordingProgress: () -> Float,
     recordingColor: Color,
 ): Modifier {
-    val shape = remember { GlassShape(24.dp, smoothing = 0f) }
-    val edge = GlassTopAppBarDefaults.buttonStroke()
+    val corner = 24.dp
+    val shape = remember { GlassShape(corner, smoothing = 0f) }
     val shadersSupported = isRuntimeShaderSupported()
     return this.drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
-        val keyline = if (dark) Color(0x12FFFFFF) else Color(0x16000000)
-        val fallbackRim = Brush.verticalGradient(
-            0f to if (dark) Color(0x36FFFFFF) else Color(0xD9FFFFFF),
-            0.55f to Color.Transparent,
+        val base = surfaceColor()
+        val lightTint = if (dark) Color(0xFFC4CAD5) else Color.White
+        val shadeTint = if (dark) Color(0xFF101116) else Color(0xFF9CA6B7)
+        fun tone(tint: Color, mix: Float): Color = lerp(base, tint.copy(alpha = base.alpha), mix)
+        val face = if (dark) {
+            Brush.verticalGradient(
+                0f to tone(lightTint, 0.08f),
+                0.22f to tone(lightTint, 0.035f),
+                0.58f to base,
+                1f to tone(shadeTint, 0.15f),
+            )
+        } else {
+            Brush.verticalGradient(
+                0f to tone(lightTint, 0.20f),
+                0.28f to base,
+                0.60f to tone(shadeTint, 0.045f),
+                1f to tone(shadeTint, 0.12f),
+            )
+        }
+        val rimColor = if (dark) Color(0x1AF2F3F6) else Color(0x72FFFFFF)
+        val rim = Brush.verticalGradient(
+            0f to rimColor,
+            0.19f to rimColor.copy(alpha = rimColor.alpha * 0.35f),
+            0.43f to rimColor.copy(alpha = 0f),
         )
-        val keylineWidth = Stroke(width = 0.65.dp.toPx())
-        val fallbackWidth = Stroke(width = 1.25.dp.toPx())
+        val rimWidth = 0.8.dp.toPx()
+        val rimOffset = Offset(rimWidth / 2f, rimWidth / 2f)
+        val rimRadius = (corner.toPx().coerceAtMost(size.minDimension * 0.5f) - rimWidth / 2f)
+            .coerceAtLeast(0f)
         val recordingWidth = Stroke(width = 1.15.dp.toPx())
         onDrawBehind {
-            val hardware = shadersSupported && drawContext.canvas.nativeCanvas.isHardwareAccelerated
-            if (hardware) drawGlassShadow(shape, GlassShadows.Regular, alpha = 1f)
-            drawOutline(outline, surfaceColor())
-            drawOutline(outline, keyline, style = keylineWidth)
-            if (hardware) {
-                drawEdgeStroke(shape, edge)
-            } else {
-                drawOutline(outline, fallbackRim, style = fallbackWidth)
+            if (shadersSupported && drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+                drawGlassShadow(shape, GlassShadows.Regular, alpha = 1f)
+            }
+            drawOutline(outline, face)
+            if (size.minDimension > rimWidth) {
+                drawRoundRect(
+                    brush = rim,
+                    topLeft = rimOffset,
+                    size = Size(size.width - rimWidth, size.height - rimWidth),
+                    cornerRadius = CornerRadius(rimRadius),
+                    style = Stroke(width = rimWidth),
+                )
             }
             val progress = recordingProgress()
             if (progress > 0.01f) {
