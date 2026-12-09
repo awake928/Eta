@@ -28,6 +28,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -71,6 +74,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -99,6 +103,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -112,6 +117,7 @@ private val AssistantActionButtonSize = 38.dp
 
 internal data class AssistantAttachmentsUi(
     val images: List<PendingImageUi> = emptyList(),
+    val imeRestorePreviewIds: Set<String> = emptySet(),
     val files: List<PendingFileReferenceUi> = emptyList(),
     val busy: Boolean = false,
     val onPick: (AssistantAttachmentPick) -> Unit = {},
@@ -469,6 +475,28 @@ private fun AssistantAttachmentAddGlyph(tint: Color, modifier: Modifier = Modifi
 @Composable
 private fun AssistantAttachmentPreviews(attachments: AssistantAttachmentsUi, colors: EtaVoicePanelColors) {
     if (attachments.images.isNotEmpty()) {
+        val deferredIds = attachments.imeRestorePreviewIds
+        var imeSettled by remember(deferredIds) { mutableStateOf(deferredIds.isEmpty()) }
+        val density = LocalDensity.current
+        val tileSizePx = with(density) { 56.dp.roundToPx() }
+        if (!imeSettled) {
+            val windowInfo = LocalWindowInfo.current
+            val ime = WindowInsets.ime
+            val target = WindowInsets.imeAnimationTarget
+            LaunchedEffect(deferredIds, windowInfo, density, ime, target) {
+                // Some IMEs never report animated insets (including hardware keyboard mode).
+                // The timeout still reveals the previews when that happens.
+                withTimeoutOrNull(750L) {
+                    snapshotFlow { windowInfo.isWindowFocused }.first { it }
+                    snapshotFlow {
+                        val end = target.getBottom(density)
+                        end > 0 && ime.getBottom(density) == end
+                    }.first { it }
+                    withFrameNanos { }
+                }
+                imeSettled = true
+            }
+        }
         LazyRow(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -480,18 +508,22 @@ private fun AssistantAttachmentPreviews(attachments: AssistantAttachmentsUi, col
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.controlSurface),
                 ) {
-                    // A new draft has no cached bitmap. Keep the first frame (and the
-                    // keyboard opening animation) free of Base64 and bitmap decoding.
-                    val preview by produceState<ImageBitmap?>(null, image.id) {
-                        value = withContext(Dispatchers.Default) { decodeDataUrlBitmap(image.dataUrl) }
-                    }
-                    preview?.let { bitmap ->
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = stringResource(R.string.chat_image_attachment),
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                        )
+                    // Reserve the tile before the IME animates, but don't upload newly
+                    // imported bitmaps during that transition. Existing tiles stay visible.
+                    if (imeSettled || image.id !in deferredIds) {
+                        val preview by produceState<ImageBitmap?>(null, image.id, tileSizePx) {
+                            value = withContext(Dispatchers.Default) {
+                                decodeDataUrlBitmap(image.dataUrl, maxDimensionPx = tileSizePx)
+                            }
+                        }
+                        preview?.let { bitmap ->
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = stringResource(R.string.chat_image_attachment),
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
                     }
                     Box(
                         modifier = Modifier

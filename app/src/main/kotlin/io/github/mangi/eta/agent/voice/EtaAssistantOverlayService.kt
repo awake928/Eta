@@ -192,6 +192,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
 
     private var attachmentRequest by mutableStateOf<AttachmentRequest?>(null)
     private var draftImages by mutableStateOf(emptyList<DraftImage>())
+    private var imeRestorePreviewIds by mutableStateOf(emptySet<String>())
     private var draftFiles by mutableStateOf(emptyList<PendingFileReferenceUi>())
     private var dismissAttachmentMenu: (() -> Boolean)? = null
     private val overlayNavigationOwner = object : NavigationEventDispatcherOwner {
@@ -461,6 +462,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                             enabled = true,
                             busy = attachmentRequest != null,
                             images = draftImages.map { it.preview },
+                            imeRestorePreviewIds = imeRestorePreviewIds,
                             files = draftFiles,
                             onPick = ::openAttachmentPicker,
                             onPath = ::attachPath,
@@ -706,7 +708,11 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                     }
                 }
                 if (!isCurrentAttachmentRequest(request)) return@launch
-                draftImages = draftImages + staged
+                if (staged.isNotEmpty()) {
+                    imeRestorePreviewIds = if (request.restoreIme) staged.mapTo(mutableSetOf()) { it.preview.id }
+                        else emptySet()
+                    draftImages = draftImages + staged
+                }
                 val known = draftFiles.mapTo(mutableSetOf()) { it.reference.absolutePath }
                 draftFiles = draftFiles + references.filter { known.add(it.absolutePath) }.map {
                     PendingFileReferenceUi(UUID.randomUUID().toString(), it)
@@ -756,6 +762,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         }
         val images = draftImages
         draftImages = emptyList()
+        imeRestorePreviewIds = emptySet()
         draftFiles = emptyList()
         submitPromptInternal(AgentFileReferencePromptCodec.format(prompt, references), fromSpeech = false,
             attachments = images, title = prompt)
@@ -1016,6 +1023,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         dismissAttachmentMenu = null
         draftImages.forEach { deleteStagedImage(it.original) }
         draftImages = emptyList()
+        imeRestorePreviewIds = emptySet()
         draftFiles = emptyList()
         entryShownUptimeMs = 0L
         entryInputPending = false

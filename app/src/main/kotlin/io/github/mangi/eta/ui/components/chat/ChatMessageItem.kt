@@ -175,12 +175,21 @@ internal fun rememberChatImageBitmap(
     return asyncBitmap
 }
 
-internal fun decodeDataUrlBitmap(dataUrl: String): ImageBitmap? {
+internal fun decodeDataUrlBitmap(dataUrl: String, maxDimensionPx: Int? = null): ImageBitmap? {
     val base64 = dataUrl.substringAfter("base64,", "")
     if (base64.isBlank()) return null
     return runCatching {
         val bytes = Base64.decode(base64, Base64.NO_WRAP)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        val options = maxDimensionPx?.let { limit ->
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val longEdge = maxOf(bounds.outWidth, bounds.outHeight)
+            if (longEdge <= 0) return null
+            // Keep at least the requested display resolution; the decoded edge is < 2x it.
+            val sample = Integer.highestOneBit((longEdge / limit.coerceAtLeast(1)).coerceAtLeast(1))
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
     }.getOrNull()
 }
 
