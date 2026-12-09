@@ -58,6 +58,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.device.AgentFileReferenceGateway
 import io.github.mangi.eta.agent.media.AgentImageCodec
+import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferenceKind
 import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
@@ -820,7 +821,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                     conversationHistory = result.contextSnapshot.messages
                 } else if (result.ok) {
                     conversationHistory = conversationHistory +
-                        AgentModelClient.buildUserHistoryMessage(normalized, runImages) + result.transcript
+                        AgentConversationCodec.userHistoryFallback(normalized, runImages.isNotEmpty()) + result.transcript
                 }
                 if (result.ok) {
                     uiState = uiState.copy(

@@ -101,6 +101,21 @@ internal object AgentConversationCodec {
             .put("role", "user")
             .put("content", text)
 
+    /** Rebuild a completed user turn without retaining or materializing its original images. */
+    fun userHistoryFallback(text: String, hadImages: Boolean): AgentModelClient.ConversationMessage =
+        if (!hadImages) {
+            fromJsonObject(userTextMessage(text))
+        } else {
+            fromJsonObject(
+                JSONObject().put("role", "user").put(
+                    "content",
+                    JSONArray()
+                        .put(JSONObject().put("type", "text").put("text", text))
+                        .put(JSONObject().put("type", "text").put("text", IMAGE_OMITTED_TEXT)),
+                ),
+            )
+        }
+
     fun userMessage(
         text: String,
         images: List<AgentModelClient.ModelImage>,

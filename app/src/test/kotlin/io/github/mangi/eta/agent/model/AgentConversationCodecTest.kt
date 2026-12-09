@@ -59,6 +59,19 @@ class AgentConversationCodecTest {
     }
 
     @Test
+    fun fallbackForImageTurnMatchesDurableHistoryWithoutImageData() {
+        val text = "解释这张图片"
+        val durable = AgentConversationCodec.durableMessage(
+            AgentConversationCodec.userMessage(
+                text,
+                listOf(AgentModelClient.ModelImage("data:image/png;base64,AAAA", "image/png", 3)),
+            ),
+        )
+        assertEquals(durable, AgentConversationCodec.userHistoryFallback(text, hadImages = true))
+        assertEquals(text, AgentConversationCodec.userHistoryFallback(text, hadImages = false).content)
+    }
+
+    @Test
     fun ipcTranscriptHasHardBudgetAndNeverStartsWithOrphanToolResult() {
         val messages = buildList {
             repeat(20) { index ->
