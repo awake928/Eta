@@ -114,6 +114,9 @@ import androidx.compose.runtime.setValue
 
 private val ComposerModeEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
 private val AssistantActionButtonSize = 38.dp
+private const val AssistantNeutralActionIconAlpha = 0.42f
+// Matches the ColorOS keyboard send key (RGB 97, 111, 242).
+private val AssistantSendActionColor = Color(0xFF616FF2)
 
 internal data class AssistantAttachmentsUi(
     val images: List<PendingImageUi> = emptyList(),
@@ -301,13 +304,11 @@ private fun AssistantInputBar(
     val trailingEnabled = speech.phase != EtaSpeechPhase.RECOGNIZING &&
         (recognitionEnabled || canSubmit || state.phase == EtaVoicePhase.PROCESSING) &&
         !textSendBlocked
-    // ColorOS 键盘发送键实测色 rgb(97,111,242)，比主题 primary 更深也更偏紫。
-    val sendActionColor = Color(0xFF616FF2)
     val trailingContainerColor by animateColorAsState(
         targetValue = when {
-            speech.holdToTalk -> sendActionColor
+            speech.holdToTalk -> AssistantSendActionColor
             speech.active || state.phase == EtaVoicePhase.PROCESSING -> colors.inputPrimary
-            canSubmit && !textSendBlocked -> sendActionColor
+            canSubmit && !textSendBlocked -> AssistantSendActionColor
             else -> colors.controlSurface
         },
         animationSpec = tween(180, easing = FastOutSlowInEasing),
@@ -318,7 +319,7 @@ private fun AssistantInputBar(
             speech.holdToTalk || (canSubmit && !textSendBlocked) -> colors.onAccent
             speech.active || state.phase == EtaVoicePhase.PROCESSING ->
                 if (colors.dark) Color(0xFF17191E) else Color.White
-            !trailingEnabled -> colors.inputTertiary.copy(alpha = 0.42f)
+            !trailingEnabled -> colors.inputTertiary.copy(alpha = AssistantNeutralActionIconAlpha)
             else -> colors.inputPrimary
         },
         animationSpec = tween(180, easing = FastOutSlowInEasing),
@@ -433,7 +434,22 @@ private fun AssistantAttachmentButton(
     colors: EtaVoicePanelColors,
     onDismissHandlerChanged: ((() -> Boolean)?) -> Unit,
 ) {
-    val iconTint = if (enabled) colors.inputPrimary else colors.inputTertiary.copy(alpha = 0.42f)
+    val hasAttachments = attachments.images.isNotEmpty() || attachments.files.isNotEmpty()
+    val highlighted = enabled && hasAttachments
+    val containerColor by animateColorAsState(
+        targetValue = if (highlighted) AssistantSendActionColor else colors.controlSurface,
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "assistant_attachment_bg",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = when {
+            highlighted -> colors.onAccent
+            enabled -> colors.inputTertiary.copy(alpha = AssistantNeutralActionIconAlpha)
+            else -> colors.inputTertiary.copy(alpha = 0.26f)
+        },
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "assistant_attachment_tint",
+    )
     AttachmentMenu(
         inputContainerTopPx = inputContainerTopPx,
         anchorCornerRadius = AssistantActionButtonSize / 2,
@@ -442,13 +458,13 @@ private fun AssistantAttachmentButton(
         onPick = attachments.onPick,
         onPath = attachments.onPath,
         onDismissHandlerChanged = onDismissHandlerChanged,
-        anchorContent = { AssistantAttachmentAddGlyph(colors.inputPrimary) },
+        anchorContent = { AssistantAttachmentAddGlyph(iconTint) },
     ) { anchorModifier, iconModifier, openMenu ->
         AssistantTrailingButton(
             contentDescription = stringResource(
                 if (attachments.busy) R.string.page_busy_0212cc else R.string.ui_add_attachment_dba9e8,
             ),
-            containerColor = colors.controlSurface,
+            containerColor = containerColor,
             enabled = enabled,
             onClick = openMenu,
             modifier = anchorModifier,
