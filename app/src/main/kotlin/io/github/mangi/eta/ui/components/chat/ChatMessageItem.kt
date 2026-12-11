@@ -41,17 +41,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -94,6 +83,7 @@ import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.ui.components.BackAwareSelectionContainer
+import io.github.mangi.eta.ui.layout.rememberIsWideScreen
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
@@ -122,8 +112,20 @@ import top.yukonga.miuix.kmp.basic.TooltipAnchorPosition
 import top.yukonga.miuix.kmp.basic.TooltipBox
 import top.yukonga.miuix.kmp.basic.TooltipDefaults
 import top.yukonga.miuix.kmp.basic.rememberTooltipState
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Ai
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Compress
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.icon.symbol.MemoryFunction
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.ChatImagePreviewer
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
@@ -468,7 +470,7 @@ private fun UserMessageBubble(
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (canCopy) {
                             MessageTooltipAction(
-                                icon = Icons.Rounded.ContentCopy,
+                                icon = MiuixIcons.Symbol.Copy,
                                 label = stringResource(R.string.ui_copy_4edd1d),
                                 onClick = {
                                     @Suppress("DEPRECATION")
@@ -479,7 +481,7 @@ private fun UserMessageBubble(
                             )
                         }
                         MessageTooltipAction(
-                            icon = Icons.Rounded.Edit,
+                            icon = MiuixIcons.Symbol.Edit,
                             label = stringResource(R.string.ui_edit_a7f814),
                             onClick = {
                                 tooltipState.dismiss()
@@ -487,7 +489,7 @@ private fun UserMessageBubble(
                             },
                         )
                         MessageTooltipAction(
-                            icon = Icons.Rounded.Delete,
+                            icon = MiuixIcons.Symbol.Delete,
                             label = stringResource(R.string.ui_delete_3755f5),
                             onClick = {
                                 tooltipState.dismiss()
@@ -517,9 +519,10 @@ private fun UserMessageBubble(
                 }
                 if (hasTextBubble) {
                     val bubbleShape = if (assistantOverlay) OverlayUserBubbleShape else UserBubbleShape
+                    val maxBubbleWidth = if (assistantOverlay) 248.dp else if (rememberIsWideScreen()) 520.dp else 316.dp
                     Column(
                         modifier = Modifier
-                            .widthIn(max = 316.dp)
+                            .widthIn(max = maxBubbleWidth)
                             .clip(bubbleShape)
                             .background(
                                 color = if (assistantOverlay) {
@@ -652,9 +655,10 @@ private fun UserMessageImages(
         twoUp -> 148.dp
         else -> 124.dp
     }
+    val maxBubbleWidth = if (assistantOverlay) 248.dp else if (rememberIsWideScreen()) 520.dp else 316.dp
     val rowModifier = if (images.size > 2) {
         Modifier
-            .widthIn(max = if (assistantOverlay) 248.dp else 316.dp)
+            .widthIn(max = maxBubbleWidth)
             .horizontalScroll(rememberScrollState())
     } else {
         Modifier
@@ -751,7 +755,7 @@ private fun UserMessageImageCard(
 
 @Composable
 private fun MessageTooltipAction(
-    icon: ImageVector,
+    icon: VariableSymbol,
     label: String,
     onClick: () -> Unit,
 ) {
@@ -763,7 +767,7 @@ private fun MessageTooltipAction(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(
-            imageVector = icon,
+            painter = rememberSymbolPainter(icon),
             // 下方文字已经命名该操作，图标不再重复朗读。
             contentDescription = null,
             modifier = Modifier.size(16.dp),
@@ -808,7 +812,7 @@ private fun ContextCompactionMarker(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Compress,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Compress),
                 contentDescription = null,
                 modifier = Modifier
                     .size(12.dp)
@@ -934,8 +938,18 @@ private fun AgentMessageBlock(
             }
         }
 
-        message.searchSuggestionsHtml.forEach { html ->
-            SearchSuggestionsView(html = html, modifier = Modifier.padding(top = 8.dp))
+        AnimatedVisibility(
+            visible = !message.isStreaming &&
+                message.sources.isNotEmpty() &&
+                revealComplete,
+            enter = fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top),
+        ) {
+            MessageSourcesPill(
+                messageId = message.id,
+                sources = message.sources,
+                modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+            )
         }
 
         // 回答显现完成后才出现操作行；淡入展开避免贴底滚动时整页突然跳动一行高度。
@@ -1048,7 +1062,55 @@ internal fun AnswerActionButton(
     enabled: Boolean = true,
     tint: Color? = null,
 ) {
+    AnswerActionButtonSlot(
+        onClick = onClick,
+        enabled = enabled,
+        tint = tint,
+    ) { resolvedTint ->
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(16.dp),
+            tint = resolvedTint,
+        )
+    }
+}
+
+@Composable
+internal fun AnswerActionButton(
+    icon: VariableSymbol,
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    tint: Color? = null,
+) {
+    AnswerActionButtonSlot(
+        onClick = onClick,
+        enabled = enabled,
+        tint = tint,
+    ) { resolvedTint ->
+        Icon(
+            painter = rememberSymbolPainter(icon),
+            contentDescription = contentDescription,
+            modifier = Modifier.size(16.dp),
+            tint = resolvedTint,
+        )
+    }
+}
+
+@Composable
+private fun AnswerActionButtonSlot(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    tint: Color?,
+    icon: @Composable (Color) -> Unit,
+) {
     val interactionSource = remember { MutableInteractionSource() }
+    val resolvedTint = when {
+        !enabled -> MiuixTheme.colorScheme.disabledOnSurface
+        tint != null -> tint
+        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f)
+    }
     Box(
         modifier = Modifier
             .size(AnswerActionSize)
@@ -1061,16 +1123,7 @@ internal fun AnswerActionButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(16.dp),
-            tint = when {
-                !enabled -> MiuixTheme.colorScheme.disabledOnSurface
-                tint != null -> tint
-                else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f)
-            },
-        )
+        icon(resolvedTint)
     }
 }
 
@@ -1089,7 +1142,7 @@ private fun CandidateSwitcher(
             .padding(horizontal = 2.dp),
     ) {
         AnswerActionButton(
-            icon = Icons.Rounded.ChevronLeft,
+            icon = MiuixIcons.Symbol.ChevronBackward,
             contentDescription = stringResource(R.string.chat_previous_candidate),
             onClick = { onSelect(selected - 1) },
             enabled = enabled && selected > 0,
@@ -1103,7 +1156,7 @@ private fun CandidateSwitcher(
             modifier = Modifier.widthIn(min = 28.dp),
         )
         AnswerActionButton(
-            icon = Icons.Rounded.ChevronRight,
+            icon = MiuixIcons.Symbol.ChevronForward,
             contentDescription = stringResource(R.string.chat_next_candidate),
             onClick = { onSelect(selected + 1) },
             enabled = enabled && selected < count - 1,
@@ -1185,7 +1238,7 @@ internal fun ThinkingRow(
         ) {
             if (!compact) {
                 Icon(
-                    imageVector = Icons.Rounded.Lightbulb,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.MemoryFunction),
                     contentDescription = null,
                     modifier = Modifier
                         .size(15.dp)
@@ -1348,7 +1401,7 @@ private fun RunTraceRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Rounded.Check,
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
             contentDescription = null,
             modifier = Modifier.size(15.dp),
             tint = MiuixTheme.colorScheme.primary,
@@ -1361,7 +1414,7 @@ private fun RunTraceRow(
             modifier = Modifier.weight(1f),
         )
         Icon(
-            imageVector = Icons.Rounded.ChevronRight,
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
             contentDescription = null,
             modifier = Modifier.size(14.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
@@ -1399,7 +1452,7 @@ private fun ToolSummaryInline(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = iconForTool(tool),
+                    painter = rememberSymbolPainter(iconForTool(tool)),
                     contentDescription = null,
                     modifier = Modifier.size(12.dp),
                     tint = MiuixTheme.colorScheme.primary
@@ -1446,7 +1499,7 @@ private fun SuggestionChipsRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ai),
                     contentDescription = null,
                     modifier = Modifier.size(12.dp),
                     tint = MiuixTheme.colorScheme.primary

@@ -39,6 +39,7 @@ import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.eta.agent.overlay.applyEvent
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunner
+import io.github.mangi.eta.agent.tool.ChoiceAnswer
 import io.github.mangi.eta.agent.tool.ToolConfirmationDecision
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.eta.config.Prefs
@@ -85,7 +86,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private val serviceMessenger = Messenger(IncomingHandler())
 
     private val runs = RuntimeRunRegistry()
-    private val guiControl = GuiControlCoordinator()
+    private val guiControl = GuiControlCoordinator.shared
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     @Volatile private var destroyed = false
     @Volatile private var lastGuiOwnerRunId: String? = null
@@ -161,6 +162,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     }
 
     override fun onDestroy() {
+        // 须在取消本服务的运行之前判断，取消后注册表里查不到自己的运行
+        val keepVirtualDisplay = guiOwnedOutsideRuntime()
         destroyed = true
         if (activeInstance === this) activeInstance = null
         localPrefsListener?.let { listener ->
@@ -170,17 +173,20 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         setKeepScreenOn(false)
         runs.all().forEach { run ->
             run.releaseIncoming()
+            // session.cancel also cancels the controller and releases any interaction wait.
             run.session.cancel(
                 AppStrings.get(R.string.runtime_err_service_stopped, "Agent Runtime 服务已停止")
             )
         }
+        // 暂停只由本服务发起，而操作权协调器是进程级的：遗留的暂停会让 Eta MCP 服务的屏幕操作一直等待
+        guiControl.resumeForUser()
         displayedRun = null
         serviceScope.cancel()
         AgentExecutionService.updateRunStatus(this, null, activeRunCount = 0)
         resultIo.shutdownNow()
         mainHandler.removeCallbacksAndMessages(null)
         overlayHost.detachAndDestroy()
-        VirtualDisplayController.release(this)
+        if (!keepVirtualDisplay) VirtualDisplayController.release(this)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         super.onDestroy()
     }
@@ -229,12 +235,24 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                         )
                         return
                     }
-                    ingestRunRequest(incoming, msg.replyTo, msg.sendingUid == android.os.Process.myUid())
+                    ingestRunRequest(incoming, msg.replyTo)
                 }
 
                 AgentRuntimeWire.MSG_CANCEL -> {
                     val runId = msg.data?.let(AgentRuntimeWire::runIdFromBundle).orEmpty()
                     if (runId.isNotBlank()) cancelRun(runId)
+                }
+
+                AgentRuntimeWire.MSG_CANCEL_SUBAGENT -> {
+                    val data = msg.data ?: return
+                    val (runId, toolCallId, subagentId) = AgentRuntimeWire.cancelSubagentTargetFromBundle(data)
+                    if (toolCallId.isNotBlank() || subagentId.isNotBlank()) {
+                        io.github.mangi.eta.agent.subagent.SubagentSessionStore.cancelSubagentByUser(
+                            parentRunId = runId,
+                            toolCallId = toolCallId,
+                            subagentId = subagentId,
+                        )
+                    }
                 }
 
                 AgentRuntimeWire.MSG_STEER -> {
@@ -301,16 +319,13 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private fun ingestRunRequest(
         incoming: AgentRuntimeWire.IncomingRunRequest,
         replyTo: Messenger?,
-        isEtaProcess: Boolean,
     ) {
         val run = admitRun(incoming.request, replyTo, incoming) ?: return
         thread(name = "agent-runtime-image-ingest") {
             val prepared = runCatching {
                 run.session.controller.throwIfCancelled()
                 run.awaitPredecessors()
-                val request = AgentRuntimeRequestConfigResolver.constrainPresentation(
-                    AgentRuntimeImageTransfer.materialize(incoming), isEtaProcess,
-                )
+                val request = AgentRuntimeImageTransfer.materialize(incoming)
                 if (!AgentRuntimeRequestConfigResolver.requiresRuntimeConfig(request)) {
                     request
                 } else {
@@ -511,11 +526,14 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         }
     }
 
-    /** 等待中的工具确认，key 为 runId:toolCallId；同一 key 只保留最后一次登记。 */
-    private val pendingToolConfirmations = ConcurrentHashMap<
-        String,
-        CompletableDeferred<ToolConfirmationDecision>,
-        >()
+    private val pendingToolConfirmations = RuntimeInteractionWaits(
+        AgentRuntimeRunExecutor.TOOL_CONFIRMATION_TIMEOUT_MS,
+        ToolConfirmationDecision.SUSPENDED,
+    )
+    private val pendingChoices = RuntimeInteractionWaits(
+        AgentRuntimeRunExecutor.CHOICE_TIMEOUT_MS,
+        ChoiceAnswer.EMPTY,
+    )
 
     /**
      * 需要用户确认才执行的工具。
@@ -527,25 +545,6 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         "app_state_control",
     )
 
-    /**
-     * 在 Runtime 执行线程上阻塞等待用户点选。
-     * 超时返回挂起而不是拒绝：没人处理不等于不同意。
-     */
-    private fun awaitToolConfirmation(runId: String, toolCallId: String): ToolConfirmationDecision {
-        val key = confirmationKey(runId, toolCallId)
-        val deferred = CompletableDeferred<ToolConfirmationDecision>()
-        pendingToolConfirmations.put(key, deferred)?.complete(ToolConfirmationDecision.SUSPENDED)
-        return try {
-            runBlocking {
-                withTimeoutOrNull(AgentRuntimeRunExecutor.TOOL_CONFIRMATION_TIMEOUT_MS) {
-                    deferred.await()
-                }
-            } ?: ToolConfirmationDecision.SUSPENDED
-        } finally {
-            pendingToolConfirmations.remove(key)
-        }
-    }
-
     private fun resolveToolConfirmation(data: Bundle?) {
         if (data == null) return
         val runId = AgentRuntimeWire.runIdFromBundle(data)
@@ -556,42 +555,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             "denied" -> ToolConfirmationDecision.DENIED
             else -> ToolConfirmationDecision.SUSPENDED
         }
-        pendingToolConfirmations.remove(confirmationKey(runId, toolCallId))?.complete(decision)
-    }
-
-    /** 停止或终态时把该 run 剩余的等待一次性挂起，避免线程白等。 */
-    private fun releaseToolConfirmations(runId: String) {
-        val prefix = "$runId:"
-        pendingToolConfirmations.keys
-            .filter { it.startsWith(prefix) }
-            .forEach { key ->
-                pendingToolConfirmations.remove(key)?.complete(ToolConfirmationDecision.SUSPENDED)
-            }
-    }
-
-    private fun confirmationKey(runId: String, toolCallId: String): String = "$runId:$toolCallId"
-
-    /** 等待中的选项卡片回答，key 与确认共用同一套 runId:toolCallId 规则。 */
-    private val pendingChoices = ConcurrentHashMap<
-        String,
-        CompletableDeferred<io.github.mangi.eta.agent.tool.ChoiceAnswer>,
-        >()
-
-    /**
-     * 阻塞等待用户在选项卡片上的回答。
-     * 超时返回 EMPTY，由执行器转成 CHOICE_TIMEOUT 交给模型，而不是当成用户拒绝。
-     */
-    private fun awaitChoice(runId: String, toolCallId: String): io.github.mangi.eta.agent.tool.ChoiceAnswer {
-        val key = confirmationKey(runId, toolCallId)
-        val deferred = CompletableDeferred<io.github.mangi.eta.agent.tool.ChoiceAnswer>()
-        pendingChoices.put(key, deferred)?.complete(io.github.mangi.eta.agent.tool.ChoiceAnswer.EMPTY)
-        return try {
-            runBlocking {
-                withTimeoutOrNull(AgentRuntimeRunExecutor.CHOICE_TIMEOUT_MS) { deferred.await() }
-            } ?: io.github.mangi.eta.agent.tool.ChoiceAnswer.EMPTY
-        } finally {
-            pendingChoices.remove(key)
-        }
+        pendingToolConfirmations.resolve(runId, toolCallId, decision)
     }
 
     private fun resolveChoice(data: Bundle?) {
@@ -599,21 +563,11 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         val runId = AgentRuntimeWire.runIdFromBundle(data)
         val toolCallId = AgentRuntimeWire.toolCallIdFromBundle(data)
         if (runId.isBlank() || toolCallId.isBlank()) return
-        val answer = io.github.mangi.eta.agent.tool.ChoiceAnswer(
+        val answer = ChoiceAnswer(
             selected = AgentRuntimeWire.choiceSelectedFromBundle(data),
             text = AgentRuntimeWire.choiceTextFromBundle(data),
         )
-        pendingChoices.remove(confirmationKey(runId, toolCallId))?.complete(answer)
-    }
-
-    /** 停止或终态时释放该 run 剩余的等待，避免线程白等。 */
-    private fun releaseChoices(runId: String) {
-        val prefix = "$runId:"
-        pendingChoices.keys
-            .filter { it.startsWith(prefix) }
-            .forEach { key ->
-                pendingChoices.remove(key)?.complete(io.github.mangi.eta.agent.tool.ChoiceAnswer.EMPTY)
-            }
+        pendingChoices.resolve(runId, toolCallId, answer)
     }
 
     private fun executePreparedRun(run: RuntimeRunRegistry.Run) {
@@ -638,9 +592,13 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 handleAcceptedRunEvent(run, event)
             },
             persistArtifacts = ::persistRunArtifacts,
-            awaitToolConfirmation = ::awaitToolConfirmation,
+            awaitToolConfirmation = { runId, toolCallId, publish ->
+                pendingToolConfirmations.await(runId, toolCallId, run.session.controller, publish)
+            },
             confirmationTools = ::confirmationToolNames,
-            awaitChoice = ::awaitChoice,
+            awaitChoice = { runId, toolCallId, publish ->
+                pendingChoices.await(runId, toolCallId, run.session.controller, publish)
+            },
         ).execute(run.session, run.request)
         if (!outcome.shouldUpdateHost) return
         postTerminalOverlay(
@@ -977,8 +935,6 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
     private fun cancelRun(runId: String) {
         if (runId.isBlank()) return
-        // 用户按停止时把还在等确认的那一步直接挂起，别让 runtime 线程再空等满 60 秒。
-        releaseToolConfirmations(runId)
         val run = runs.get(runId) ?: return
         if (run.preparing) {
             run.session.controller.cancel()
@@ -1331,10 +1287,14 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         displayedRun = null
         removeOverlayWindows()
         if (runs.all().isEmpty() && !guiControl.state.value.userPaused) {
-            VirtualDisplayController.release(this)
+            if (!guiOwnedOutsideRuntime()) VirtualDisplayController.release(this)
             stopSelf()
         }
     }
+
+    /** 手机操作权在本服务之外的运行手中（Eta MCP 服务的外部会话）时，虚拟屏归它使用，不能随本服务回收。 */
+    private fun guiOwnedOutsideRuntime(): Boolean =
+        guiControl.state.value.ownerRunId?.let { runs.get(it) == null } == true
 
     private fun removeOverlayWindows() {
         mainHandler.removeCallbacksAndMessages(hideToken)
@@ -1386,4 +1346,33 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     }
 
     private class RuntimeConfigUnavailableException : IllegalStateException()
+}
+
+/** Registers the answer before publishing its card; the run owns the wait's cancellation. */
+internal class RuntimeInteractionWaits<T : Any>(
+    private val timeoutMs: Long,
+    private val unanswered: T,
+) {
+    private val pending = ConcurrentHashMap<Pair<String, String>, CompletableDeferred<T>>()
+
+    fun await(runId: String, toolCallId: String, controller: AgentRunController, publish: () -> Unit): T {
+        val key = runId to toolCallId
+        val deferred = CompletableDeferred<T>()
+        pending.put(key, deferred)?.complete(unanswered)
+        val cancellation = controller.register {
+            pending.remove(key, deferred)
+            deferred.complete(unanswered)
+        }
+        try {
+            if (controller.isCancelled) throw AgentRunCancelledException()
+            publish()
+            return runBlocking { withTimeoutOrNull(timeoutMs) { deferred.await() } } ?: unanswered
+        } finally {
+            pending.remove(key, deferred)
+            cancellation.close()
+        }
+    }
+
+    fun resolve(runId: String, toolCallId: String, answer: T): Boolean =
+        pending.remove(runId to toolCallId)?.complete(answer) == true
 }

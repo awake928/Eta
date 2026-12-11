@@ -10,6 +10,7 @@ import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelSource
+import io.github.mangi.eta.data.model.configuredProtocol
 import io.github.mangi.eta.data.model.selectedOrFirstModel
 import io.github.mangi.eta.data.provider.GeminiModelCapabilities
 import io.github.mangi.eta.data.provider.OfficialModelCatalog
@@ -94,6 +95,7 @@ internal object GeminiModelCatalog {
                 ownedBy = "google",
                 contextWindow = row.positiveInt("inputTokenLimit"),
                 contextWindowOverride = row.positiveInt("inputTokenLimit"),
+                maxOutputTokens = row.positiveInt("outputTokenLimit"),
                 inputModalities = if (capabilities != null) listOf(Model.TEXT_MODALITY, Model.IMAGE_MODALITY) else emptyList(),
                 outputModalities = listOf(Model.TEXT_MODALITY),
                 toolCall = true.takeIf { capabilities != null },
@@ -133,7 +135,7 @@ internal object GeminiModelCatalog {
         var remainingBytes = maxBytes
         do {
             controller.throwIfCancelled()
-            val url = ProviderUrls.geminiModelsUrl(provider.baseUrl).toHttpUrl().newBuilder()
+            val url = ProviderUrls.geminiModelsUrl(provider.baseUrl, provider.configuredProtocol).toHttpUrl().newBuilder()
                 .setQueryParameter("pageSize", "1000")
                 .apply { nextPageToken?.let { setQueryParameter("pageToken", it) } }
                 .build()

@@ -45,8 +45,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -108,7 +106,9 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -481,7 +481,7 @@ private fun AssistantAttachmentButton(
 @Composable
 private fun AssistantAttachmentAddGlyph(tint: Color, modifier: Modifier = Modifier) {
     Icon(
-        imageVector = MiuixIcons.Glass.Add,
+        painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
         contentDescription = null,
         modifier = Modifier.size(19.dp).then(modifier),
         tint = tint,
@@ -549,7 +549,7 @@ private fun AssistantAttachmentPreviews(attachments: AssistantAttachmentsUi, col
                         contentAlignment = Alignment.TopEnd,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                             contentDescription = stringResource(R.string.ui_remove_image_089db3),
                             tint = Color.White,
                             modifier = Modifier

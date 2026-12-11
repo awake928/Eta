@@ -3,6 +3,7 @@ package io.github.mangi.eta.data.repository.catalog
 import com.sun.net.httpserver.HttpServer
 import io.github.mangi.eta.agent.auth.ProviderCredentialBinding
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
+import io.github.mangi.eta.agent.model.provider.ProviderUrls
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.data.model.CustomHeader
 import io.github.mangi.eta.data.model.GeminiEndpointMode
@@ -146,6 +147,24 @@ class GeminiModelCatalogHttpTest {
     }
 
     @Test
+    fun generateContentCatalogUsesSameVersionedBaseAsInference() = runBlocking {
+        val body = """{"models":[{"name":"models/gemini-fixture","supportedGenerationMethods":["generateContent"]}]}"""
+        for ((configuredPath, expectedBasePath) in listOf("" to "/v1beta", "/google/v1" to "/google/v1")) {
+            withServer(listOf(body), path = "$expectedBasePath/models") { root, requests ->
+                val baseUrl = "$root$configuredPath/"
+                val provider = provider(baseUrl).copy(endpointMode = GeminiEndpointMode.GENERATE_CONTENT)
+                val result = RemoteModelFetcher.fetchCatalog(provider, OkHttpClient(), noOAuth).getOrThrow()
+                assertEquals("gemini-fixture", result.models.single().modelId)
+                assertEquals(1, requests.size)
+                assertEquals(
+                    "$root$expectedBasePath/models/gemini-fixture:streamGenerateContent?alt=sse",
+                    ProviderUrls.geminiStreamGenerateContentUrl(baseUrl, "gemini-fixture"),
+                )
+            }
+        }
+    }
+
+    @Test
     fun repeatedPaginationTokenFailsWithoutReturningAPartialCatalog() = runBlocking {
         val body = """{"models":[{"name":"models/gemini-3.8-flash"}],"nextPageToken":"same"}"""
         withServer(listOf(body, body)) { url, requests ->
@@ -211,11 +230,15 @@ class GeminiModelCatalogHttpTest {
 
     private data class SeenRequest(val query: String, val key: String?, val authorization: String?)
 
-    private suspend fun withServer(bodies: List<String>, block: suspend (String, List<SeenRequest>) -> Unit) {
+    private suspend fun withServer(
+        bodies: List<String>,
+        path: String = "/models",
+        block: suspend (String, List<SeenRequest>) -> Unit,
+    ) {
         val requests = Collections.synchronizedList(mutableListOf<SeenRequest>())
         val calls = AtomicInteger()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/models") { exchange ->
+        server.createContext(path) { exchange ->
             requests += SeenRequest(exchange.requestURI.rawQuery.orEmpty(), exchange.requestHeaders.getFirst("x-goog-api-key"),
                 exchange.requestHeaders.getFirst("Authorization"))
             val bytes = bodies[calls.getAndIncrement().coerceAtMost(bodies.lastIndex)].toByteArray()

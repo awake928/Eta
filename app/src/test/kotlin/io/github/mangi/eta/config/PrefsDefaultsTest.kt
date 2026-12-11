@@ -21,7 +21,6 @@ class PrefsDefaultsTest {
                 Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS to true,
                 Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS to true,
                 Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS to true,
-                Prefs.Keys.AGENT_THINKING_ENABLED to true,
                 Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED to true,
                 Prefs.Keys.AGENT_SUBAGENT_ENABLED to true,
                 Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED to true,
@@ -43,7 +42,6 @@ class PrefsDefaultsTest {
                 Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS,
                 Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS,
                 Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS,
-                Prefs.Keys.AGENT_THINKING_ENABLED,
                 Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
                 Prefs.Keys.AGENT_SUBAGENT_ENABLED,
                 Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
@@ -54,18 +52,25 @@ class PrefsDefaultsTest {
     }
 
     @Test
-    fun defaultReasoningEffortFallsBackFromMissingOffOrUnknownValues() {
+    fun defaultReasoningEffortParsesOffAndFallsBackFromMissingOrUnknownValues() {
         assertEquals(ReasoningEffort.DEFAULT, Prefs.defaultReasoningEffort(null))
         assertEquals(ReasoningEffort.DEFAULT, Prefs.defaultReasoningEffort(stringPreferences(null)))
-        assertEquals(ReasoningEffort.DEFAULT, Prefs.defaultReasoningEffort(stringPreferences("off")))
-        assertEquals(ReasoningEffort.DEFAULT, Prefs.defaultReasoningEffort(stringPreferences("none")))
+        assertEquals(ReasoningEffort.OFF, Prefs.defaultReasoningEffort(stringPreferences("off")))
+        assertEquals(ReasoningEffort.OFF, Prefs.defaultReasoningEffort(stringPreferences("none")))
         assertEquals(ReasoningEffort.DEFAULT, Prefs.defaultReasoningEffort(stringPreferences("unknown")))
         assertEquals(ReasoningEffort.LOW, Prefs.defaultReasoningEffort(stringPreferences("low")))
         assertEquals(ReasoningEffort.HIGH, Prefs.defaultReasoningEffort(stringPreferences("HIGH")))
         assertEquals(ReasoningEffort.MAX, Prefs.defaultReasoningEffort(stringPreferences("max")))
     }
 
-    private fun stringPreferences(value: String?): SharedPreferences =
+    @Test
+    fun legacyThinkingSwitchOverridesStoredEffortOnlyWhenDisabled() {
+        assertEquals(ReasoningEffort.OFF, Prefs.defaultReasoningEffort(stringPreferences("high", thinkingEnabled = false)))
+        assertEquals(ReasoningEffort.OFF, Prefs.defaultReasoningEffort(stringPreferences(null, thinkingEnabled = false)))
+        assertEquals(ReasoningEffort.HIGH, Prefs.defaultReasoningEffort(stringPreferences("high", thinkingEnabled = true)))
+    }
+
+    private fun stringPreferences(value: String?, thinkingEnabled: Boolean? = null): SharedPreferences =
         Proxy.newProxyInstance(
             javaClass.classLoader,
             arrayOf(SharedPreferences::class.java),
@@ -74,6 +79,10 @@ class PrefsDefaultsTest {
                 "getString" -> {
                     val key = arguments?.get(0) as String
                     if (key == Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT) value else arguments[1]
+                }
+                "getBoolean" -> {
+                    val key = arguments?.get(0) as String
+                    if (key == "agent_thinking_enabled") thinkingEnabled ?: arguments[1] else arguments[1]
                 }
                 "equals" -> proxy === arguments?.firstOrNull()
                 "hashCode" -> System.identityHashCode(proxy)

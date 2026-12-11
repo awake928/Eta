@@ -1,6 +1,7 @@
 package io.github.mangi.eta.data.repository
 
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
+import io.github.mangi.eta.agent.model.provider.ProviderUrls
 import io.github.mangi.eta.data.model.ProviderSetting
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -9,13 +10,12 @@ import okhttp3.Request
 import org.json.JSONObject
 
 /**
- * DeepSeek 官方账户余额查询（`GET {baseUrl}/user/balance`）。
+ * DeepSeek 官方账户余额查询（`GET https://api.deepseek.com/user/balance`）。
  *
  * 只服务统计面板顶部一行展示：任何失败都折算成 [BalanceState.Failed]，绝不向 UI 抛异常。
  * 成功结果在内存里缓存 60 秒，避免每次弹出面板都打网络。
  */
 internal object DeepSeekBalanceRepository {
-    private const val BALANCE_PATH = "/user/balance"
     private const val CACHE_TTL_MS = 60_000L
     private const val CURRENCY_CNY = "CNY"
 
@@ -64,7 +64,7 @@ internal object DeepSeekBalanceRepository {
     private fun query(baseUrl: String, apiKey: String, providerId: String, fetchedAt: Long): BalanceState = try {
         // api_key 模式下 AuthorizedProviderHttp 不会补 Authorization 头，必须自己带。
         val request = Request.Builder()
-            .url(baseUrl + BALANCE_PATH)
+            .url(ProviderUrls.deepSeekBalanceUrl(baseUrl))
             .header("Authorization", "Bearer $apiKey")
             .header("Accept", "application/json")
             .get()

@@ -24,11 +24,12 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.Serializable
 import java.io.File
 import kotlinx.serialization.json.Json
+import io.github.mangi.eta.agent.model.format.CitationFormatter
+import io.github.mangi.eta.agent.model.format.CitationSource
 import io.github.mangi.eta.agent.tool.ChoiceOption
 import io.github.mangi.eta.agent.runtime.AgentRuntimeService
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
-import io.github.mangi.eta.agent.runtime.SearchSuggestionsPayload
 import io.github.mangi.eta.agent.runtime.archive.AgentLegacyConversationProjection
 
 /**
@@ -105,11 +106,14 @@ internal object AgentRuntimeWire {
     /** service -> client：返回 steering 是否已被当前活跃 run 接纳及分配的补充序号。 */
     const val MSG_STEER_RESPONSE = 19
 
+    /** client -> service：单独取消当前活跃 run 中的某一个子智能体实例，不中断父运行或兄弟实例。 */
+    const val MSG_CANCEL_SUBAGENT = 20
+
     /** client -> service：回传工具确认结果（approved／denied／suspended）。 */
-    const val MSG_TOOL_CONFIRMATION = 20
+    const val MSG_TOOL_CONFIRMATION = 21
 
     /** client -> service：回传选项卡片的选择结果（selected + text）。 */
-    const val MSG_CHOICE_RESULT = 21
+    const val MSG_CHOICE_RESULT = 22
 
     private const val MODULE_PACKAGE = "io.github.mangi.eta"
     private const val SERVICE_CLASS = "io.github.mangi.eta.agent.runtime.AgentRuntimeService"
@@ -129,6 +133,10 @@ internal object AgentRuntimeWire {
     private const val KEY_MODEL = "model"
     private const val KEY_MODEL_DISPLAY_NAME = "model_display_name"
     private const val KEY_CONTEXT_WINDOW = "context_window"
+    private const val KEY_MAX_OUTPUT_TOKENS = "max_output_tokens"
+    private const val KEY_SUPPORTS_IMAGE_INPUT = "supports_image_input"
+    private const val KEY_SUPPORTS_TEMPERATURE = "supports_temperature"
+    private const val KEY_REASONING_REPLAY_FIELD = "reasoning_replay_field"
     private const val KEY_AUTO_COMPACTION_ENABLED = "auto_compaction_enabled"
     private const val KEY_SYSTEM_PROMPT = "system_prompt"
     private const val KEY_ANTHROPIC_VERSION = "anthropic_version"
@@ -136,7 +144,6 @@ internal object AgentRuntimeWire {
     private const val KEY_GEMINI_ENDPOINT_MODE = "gemini_endpoint_mode"
     private const val KEY_VERTEX_PROJECT = "vertex_project"
     private const val KEY_VERTEX_LOCATION = "vertex_location"
-    private const val KEY_SUPPORTS_SEARCH_SUGGESTIONS = "supports_search_suggestions"
     private const val KEY_HOSTED_WEB_SEARCH_ENABLED = "hosted_web_search_enabled"
     private const val KEY_TERMINAL_TOOLS = "terminal_tools"
     private const val KEY_BROWSER_TOOLS = "browser_tools"
@@ -181,6 +188,7 @@ internal object AgentRuntimeWire {
     private const val KEY_RESULTS = "results"
     private const val KEY_STEER_TEXT = "steer_text"
     private const val KEY_SUPPLEMENT_INDEX = "supplement_index"
+    private const val KEY_SUBAGENT_ID = "subagent_id"
     private const val MAX_RESULT_CONTENT_CHARS = 64_000
     private const val MAX_RESULT_REASONING_CHARS = 32_000
     private const val MAX_DRAIN_CONTENT_CHARS = 16_000
@@ -357,6 +365,10 @@ internal object AgentRuntimeWire {
         putString("operation", request.operation)
         request.rewriteTargetMessageId?.let { putString("rewrite_target_message_id", it) }
         request.config.contextWindow?.let { putInt(KEY_CONTEXT_WINDOW, it) }
+        request.config.maxOutputTokens?.let { putInt(KEY_MAX_OUTPUT_TOKENS, it) }
+        putBoolean(KEY_SUPPORTS_IMAGE_INPUT, request.config.supportsImageInput)
+        request.config.supportsTemperature?.let { putBoolean(KEY_SUPPORTS_TEMPERATURE, it) }
+        request.config.reasoningReplayField?.let { putString(KEY_REASONING_REPLAY_FIELD, it) }
         putBoolean(KEY_AUTO_COMPACTION_ENABLED, request.config.autoCompactionEnabled)
         AgentWireText.put(this, KEY_SYSTEM_PROMPT, request.config.systemPrompt, payloadDirectory)
         putString(KEY_ANTHROPIC_VERSION, request.config.anthropicVersion)
@@ -365,7 +377,6 @@ internal object AgentRuntimeWire {
         putString(KEY_VERTEX_PROJECT, request.config.vertexProject)
         putString(KEY_VERTEX_LOCATION, request.config.vertexLocation)
         putBoolean(KEY_HOSTED_WEB_SEARCH_ENABLED, request.config.hostedWebSearchEnabled)
-        putBoolean(KEY_SUPPORTS_SEARCH_SUGGESTIONS, request.config.supportsSearchSuggestions)
         putBoolean(KEY_TERMINAL_TOOLS, request.config.terminalTools)
         putBoolean(KEY_BROWSER_TOOLS, request.config.browserTools)
         putBoolean(KEY_DEVICE_DIRECT_TOOLS, request.config.deviceDirectTools)
@@ -497,6 +508,14 @@ internal object AgentRuntimeWire {
                 model = bundle.getString(KEY_MODEL).orEmpty(),
                 modelDisplayName = bundle.getString(KEY_MODEL_DISPLAY_NAME).orEmpty(),
                 contextWindow = bundle.optionalInt(KEY_CONTEXT_WINDOW),
+                maxOutputTokens = bundle.optionalInt(KEY_MAX_OUTPUT_TOKENS),
+                supportsImageInput = bundle.getBoolean(KEY_SUPPORTS_IMAGE_INPUT, true),
+                supportsTemperature = if (bundle.containsKey(KEY_SUPPORTS_TEMPERATURE)) {
+                    bundle.getBoolean(KEY_SUPPORTS_TEMPERATURE)
+                } else {
+                    null
+                },
+                reasoningReplayField = bundle.getString(KEY_REASONING_REPLAY_FIELD)?.trim()?.takeIf(String::isNotEmpty),
                 autoCompactionEnabled = bundle.getBoolean(
                     KEY_AUTO_COMPACTION_ENABLED,
                     Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
@@ -513,7 +532,6 @@ internal object AgentRuntimeWire {
                 vertexLocation = bundle.getString(KEY_VERTEX_LOCATION).orEmpty().trim()
                     .ifBlank { io.github.mangi.eta.data.model.GeminiProviderSetting.DEFAULT_VERTEX_LOCATION },
                 hostedWebSearchEnabled = bundle.getBoolean(KEY_HOSTED_WEB_SEARCH_ENABLED, false),
-                supportsSearchSuggestions = bundle.getBoolean(KEY_SUPPORTS_SEARCH_SUGGESTIONS, false),
                 terminalTools = bundle.getBoolean(KEY_TERMINAL_TOOLS),
                 browserTools = if (bundle.containsKey(KEY_BROWSER_TOOLS)) {
                     bundle.getBoolean(KEY_BROWSER_TOOLS)
@@ -756,6 +774,22 @@ internal object AgentRuntimeWire {
 
     fun steerSupplementIndexFromBundle(bundle: Bundle): Int = bundle.getInt(KEY_SUPPLEMENT_INDEX)
 
+    fun cancelSubagentBundle(
+        runId: String,
+        toolCallId: String,
+        subagentId: String,
+    ): Bundle = Bundle().apply {
+        putString(KEY_RUN_ID, runId.take(128))
+        putString(KEY_TOOL_CALL_ID, toolCallId.take(128))
+        putString(KEY_SUBAGENT_ID, subagentId.take(128))
+    }
+
+    fun cancelSubagentTargetFromBundle(bundle: Bundle): Triple<String, String, String> = Triple(
+        bundle.getString(KEY_RUN_ID).orEmpty().take(128),
+        bundle.getString(KEY_TOOL_CALL_ID).orEmpty().take(128),
+        bundle.getString(KEY_SUBAGENT_ID).orEmpty().take(128),
+    )
+
     fun runIdFromBundle(bundle: Bundle): String =
         bundle.getString(KEY_RUN_ID).orEmpty()
 
@@ -896,14 +930,9 @@ internal object AgentRuntimeWire {
                 putInt("content_chars", event.contentChars)
                 putString("replacement_content", event.replacementContent)
                 event.elapsedMs?.let { putLong("elapsed_ms", it) }
-            }
-
-            is AgentEvent.SearchSuggestions -> {
-                require(SearchSuggestionsPayload.isValidHtml(event.html)) { "SEARCH_SUGGESTIONS_INVALID_PAYLOAD" }
-                putString(KEY_TYPE, "search_suggestions")
-                putInt("round", event.round)
-                putInt("index", event.index)
-                putString("html", event.html)
+                if (event.sources.isNotEmpty()) {
+                    putString("sources_json", json.encodeToString(event.sources))
+                }
             }
 
             is AgentEvent.AssistantReceived -> {
@@ -1131,14 +1160,8 @@ internal object AgentRuntimeWire {
             contentChars = bundle.getInt("content_chars"),
             replacementContent = bundle.getString("replacement_content"),
             elapsedMs = bundle.optionalLong("elapsed_ms"),
+            sources = bundle.getString("sources_json")?.let(::decodeCitationSources).orEmpty(),
         )
-
-        "search_suggestions" -> bundle.getString("html")
-            ?.takeIf(SearchSuggestionsPayload::isValidHtml)
-            ?.let { html ->
-                AgentEvent.SearchSuggestions(bundle.getInt("round"), bundle.getInt("index"), html)
-                    .takeIf { it.round >= 0 && it.index >= 0 }
-            }
 
         "assistant_received" -> AgentEvent.AssistantReceived(
             round = bundle.getInt("round"),
@@ -1279,5 +1302,11 @@ internal object AgentRuntimeWire {
     private fun decodeReasoningCapabilities(raw: String?): ModelReasoningCapabilities? =
         if (raw.isNullOrBlank()) null
         else runCatching { json.decodeFromString<ModelReasoningCapabilities>(raw) }.getOrNull()
+
+    private fun decodeCitationSources(raw: String?): List<CitationSource> =
+        if (raw.isNullOrBlank()) emptyList()
+        else runCatching {
+            CitationFormatter.merge(emptyList(), json.decodeFromString<List<CitationSource>>(raw))
+        }.getOrDefault(emptyList())
 
 }

@@ -20,12 +20,15 @@ import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.memory.AgentMemoryContextBuilder
 import io.github.mangi.eta.agent.memory.ConversationMemoryPins
 import io.github.mangi.eta.agent.roleplay.CharacterMemoryTools
+import io.github.mangi.eta.agent.project.ProjectRunContext
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
+import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolCatalog
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolExecutor
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentExecutor
+import io.github.mangi.eta.agent.subagent.SubagentSessionStore
 import io.github.mangi.eta.agent.mcp.McpRunSnapshot
 import io.github.mangi.eta.agent.mcp.McpToolExecutor
 import io.github.mangi.eta.agent.mcp.RoutingToolExecutor
@@ -54,6 +57,7 @@ import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.repository.AgentMemoryRepository
 import io.github.mangi.eta.data.repository.ImageGenSettingsRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -83,12 +87,18 @@ internal class AgentRuntimeRunExecutor(
         AgentRuntimeWire.RunResult,
         List<AgentEvent>,
     ) -> Unit,
-    /** 需要确认时的等待入口 (runId, toolCallId)：阻塞到用户点选或超时；省略表示全部放行。 */
-    private val awaitToolConfirmation: (String, String) -> ToolConfirmationDecision =
-        { _, _ -> ToolConfirmationDecision.APPROVED },
-    /** ask_user 的等待入口 (runId, toolCallId)；省略表示立即超时。 */
-    private val awaitChoice: (String, String) -> ChoiceAnswer =
-        { _, _ -> ChoiceAnswer.EMPTY },
+    /** 等待方负责先登记，再调用 publish；没有宿主时不放行。 */
+    private val awaitToolConfirmation: (String, String, publish: () -> Unit) -> ToolConfirmationDecision =
+        { _, _, publish ->
+            publish()
+            ToolConfirmationDecision.SUSPENDED
+        },
+    /** ask_user 的等待同样在登记后发布；没有宿主时立即超时。 */
+    private val awaitChoice: (String, String, publish: () -> Unit) -> ChoiceAnswer =
+        { _, _, publish ->
+            publish()
+            ChoiceAnswer.EMPTY
+        },
     /** 需要用户确认的工具名集合；默认空集，保持原有「开关允许即执行」的行为。 */
     private val confirmationTools: () -> Set<String> = { emptySet() },
 ) {
@@ -178,6 +188,11 @@ internal class AgentRuntimeRunExecutor(
             val roleplayContext = conversationId?.let { id ->
                 runBlocking { RoleplayRunContext.resolve(appContext, id, contextWindow, memoryEnabled) }
             }
+            val baseTerminalContext = TerminalExecutionContext.capture(appContext)
+            val projectContext = conversationId?.let { id ->
+                runBlocking { ProjectRunContext.resolve(appContext, id, baseTerminalContext) }
+            }
+            val effectiveTerminalContext = projectContext?.applyTo(baseTerminalContext) ?: baseTerminalContext
             if (request.operation == AgentRuntimeWire.OP_REWRITE_REPLY) {
                 require(roleplayContext != null) {
                     AppStrings.get(R.string.runtime_err_rewrite_roleplay_only, "只有角色会话可以改写角色回复")
@@ -243,12 +258,18 @@ internal class AgentRuntimeRunExecutor(
                     entrySurfaceGuard, checkpointRecorder,
                 )
             }
-            val executor = AgentLocalTools(
+            fun createLocalTools(
+                targetBrowserRunId: String,
+                targetBrowserSession: io.github.mangi.eta.agent.browser.AgentBrowserSession? = null,
+                targetBrowserSessionProvider: (() -> io.github.mangi.eta.agent.browser.AgentBrowserSession)? = null,
+                targetGuiControl: GuiControlCoordinator.RunControl?,
+            ): AgentLocalTools = AgentLocalTools(
                 context = appContext,
                 logger = AndroidAgentLogger,
-                browserRunId = request.runId,
-                browserSession = BrowserSessionRegistry.get(browserKey),
-                guiControl = guiRun,
+                browserRunId = targetBrowserRunId,
+                browserSession = targetBrowserSession,
+                browserSessionProvider = targetBrowserSessionProvider,
+                guiControl = targetGuiControl,
                 imageBudgetProvider = {
                     io.github.mangi.eta.agent.media.ModelImageBudget.forProviderType(request.config.providerType)
                 },
@@ -313,6 +334,13 @@ internal class AgentRuntimeRunExecutor(
                 runAvailableSkillIds = skillContext.installedSkills.mapTo(mutableSetOf()) { it.id },
                 pendingSkillConflict = pendingSkillConflict,
                 virtualDisplayEnabled = { currentPermissions().virtualDisplay },
+                terminalExecutionContextOverride = effectiveTerminalContext,
+            )
+
+            val executor = createLocalTools(
+                targetBrowserRunId = request.runId,
+                targetBrowserSession = BrowserSessionRegistry.get(browserKey),
+                targetGuiControl = guiRun,
             )
             val routingExecutor = RoutingToolExecutor(
                 local = executor,
@@ -344,31 +372,6 @@ internal class AgentRuntimeRunExecutor(
             val subagentAllowed = {
                 request.config.subagentTools && currentPermissions().subagentTools
             }
-            val subagentExecutor = SubagentExecutor(
-                conversationKey = browserKey,
-                parentController = runController,
-                configProvider = {
-                    val rawSubagentConfig = runBlocking {
-                        RuntimeConfigRepository.subagentRuntimeConfig(request.config)
-                    }
-                    AgentRuntimePolicy.constrain(rawSubagentConfig, currentPermissions())
-                },
-                capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
-                baseToolExecutor = routingExecutor,
-                skillContext = skillContext,
-                memoryContext = memoryContext,
-                mcpTools = mcpTools,
-                executionContext = executor.terminalExecutionContext,
-                onProgress = { progressEvent ->
-                    acceptEvent(
-                        session,
-                        progressEvent,
-                        archivedEvents,
-                        entrySurfaceGuard,
-                        checkpointRecorder,
-                    )
-                },
-            )
             val scheduledToolExecutor = ScheduledTaskToolExecutor(
                 context = appContext,
                 activeRunContext = scheduledRunContext,
@@ -400,14 +403,14 @@ internal class AgentRuntimeRunExecutor(
                 includeImageGenTool = imageGenEnabled,
             )
             val scheduledToolFilter: ((JSONArray) -> JSONArray)? =
-                if (scheduledRunContext != null && !scheduledRunContext.capabilities.guiTools) {
+                if (scheduledRunContext != null) {
                     { sourceTools ->
                         JSONArray().also { filtered ->
                             for (index in 0 until sourceTools.length()) {
                                 val tool = sourceTools.getJSONObject(index)
                                 val name = tool.optJSONObject("function")?.optString("name").orEmpty()
-                                if (!AgentToolRequirements.requiresGuiControl(name) &&
-                                    name !in InteractiveChoiceTools
+                                if ((scheduledRunContext.capabilities.guiTools || !AgentToolRequirements.requiresGuiControl(name)) &&
+                                    AgentToolAliases.canonical(name) !in InteractiveChoiceTools
                                 ) {
                                     filtered.put(tool)
                                 }
@@ -417,16 +420,106 @@ internal class AgentRuntimeRunExecutor(
                 } else {
                     null
                 }
-            // 实际工作区与共享挂载目录：换设备、换挂载点都不必改策略表里的默认常量。
-            val riskScopes = runCatching {
-                val context = executor.terminalExecutionContext
-                buildList {
-                    add(context.androidWorkspacePath)
-                    add(context.linuxWorkspacePath)
-                    for (mount in context.sharedMounts) add(mount.sourcePath)
-                }
-            }.getOrDefault(emptyList())
+            val extraSystemContext = listOfNotNull(
+                projectContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
+                scheduledRunContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
+            ).joinToString("\n\n")
 
+            val forkHistoryProviderRef = AtomicReference<() -> List<AgentModelClient.ConversationMessage>> {
+                request.history
+            }
+
+            val subagentExecutor = SubagentExecutor(
+                appContext = appContext,
+                parentRunId = request.runId,
+                sessionScopeKey = browserKey,
+                conversationId = conversationId,
+                parentController = runController,
+                settingsProvider = {
+                    runBlocking { RuntimeConfigRepository.subagentSettings() }
+                },
+                configProvider = { forked ->
+                    val rawSubagentConfig = runBlocking {
+                        RuntimeConfigRepository.subagentRuntimeConfig(
+                            primaryConfig = request.config,
+                            forked = forked,
+                        )
+                    }
+                    AgentRuntimePolicy.constrain(rawSubagentConfig, currentPermissions())
+                },
+                capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
+                scopedToolsFactory = { subagentId, childController, resourceScope ->
+                    val childGuiRun = if (scheduledRunContext != null && !scheduledRunContext.capabilities.guiTools) {
+                        null
+                    } else {
+                        guiControl.openRun("${request.runId}:$subagentId", childController).also {
+                            resourceScope.attachCloseable(it)
+                        }
+                    }
+                    val childLocalTools = createLocalTools(
+                        targetBrowserRunId = resourceScope.browserRunId,
+                        targetBrowserSessionProvider = resourceScope::acquireIsolatedBrowserSession,
+                        targetGuiControl = childGuiRun,
+                    )
+                    val childRouting = RoutingToolExecutor(
+                        local = childLocalTools,
+                        mcp = McpToolExecutor(mcpSnapshot),
+                    )
+                    resourceScope.attachCloseable(childRouting)
+                    AgentModelClient.ToolExecutor { subCall ->
+                        // 子调用的 ID、正文和资源均属于子会话，不能冒用父会话的确认/选择卡。
+                        childController.throwIfCancelled()
+                        rejectSubagentInteractiveCall(subCall, effectiveTerminalContext, confirmationTools())?.let {
+                            return@ToolExecutor it
+                        }
+                        if (scheduledRunContext != null &&
+                            !scheduledRunContext.capabilities.guiTools &&
+                            AgentToolRequirements.requiresGuiControl(subCall.name)
+                        ) {
+                            AgentModelClient.ToolResult(
+                                JSONObject()
+                                    .put("ok", false)
+                                    .put("code", "GUI_DISABLED_IN_SCHEDULED_TASK")
+                                    .put("message", "当前定时任务未开启应用界面（GUI）操作权限，本次未执行")
+                                    .toString(),
+                            )
+                        } else if (subCall.name == AgentConversationToolCatalog.READ_HISTORY && historyTool != null) {
+                            historyTool.execute(subCall)
+                        } else if (subCall.name in CharacterMemoryTools.NAMES && characterMemoryTools != null) {
+                            if (!Prefs.isToolEnabled(subCall.name)) {
+                                AgentModelClient.ToolResult(
+                                    JSONObject()
+                                        .put("ok", false)
+                                        .put("code", "TOOL_DISABLED")
+                                        .put("message", "工具 ${subCall.name} 已在工具列表中关闭，本次未执行")
+                                        .toString(),
+                                )
+                            } else {
+                                characterMemoryTools.execute(subCall)
+                            }
+                        } else {
+                            childRouting.execute(subCall)
+                        }
+                    }
+                },
+                skillContext = skillContext,
+                memoryContext = memoryContext,
+                roleplayContext = roleplayContext,
+                extraSystemContext = extraSystemContext,
+                additionalToolsProvider = { JSONArray(runTools.toString()) },
+                parentToolFilter = scheduledToolFilter,
+                forkHistoryProvider = { forkHistoryProviderRef.get().invoke() },
+                executionContext = executor.terminalExecutionContext,
+                onProgress = { progressEvent ->
+                    acceptEvent(
+                        session,
+                        progressEvent,
+                        archivedEvents,
+                        entrySurfaceGuard,
+                        checkpointRecorder,
+                    )
+                },
+            )
             val runToolExecutor = AgentModelClient.ToolExecutor { call ->
                 // 合并前的 ask_choice／choose 只在历史里存在；模型照历史复读时按现用名执行。
                 if (AgentToolAliases.canonical(call.name) == AgentAskUserToolCatalog.ASK_USER) {
@@ -437,7 +530,10 @@ internal class AgentRuntimeRunExecutor(
                 var confirmedByUser = false
                 // 执行边界：策略表判出的风险与用户指定的逐工具确认，合成一次确认。
                 val callArgs = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
-                val risk = runCatching { ToolRiskPolicy.assess(call.name, callArgs, riskScopes) }.getOrNull()
+                val confirmation = assessToolConfirmation(
+                    call.name, callArgs, effectiveTerminalContext, confirmationTools(),
+                )
+                val risk = confirmation.risk
                 // 判定留痕：只记要弹卡的那几次，量很小。以后调规则时靠它看是误伤还是真该问，
                 // 比复现一条命令省事。debug 级会被 R8 整段删掉，所以用 info。
                 if (risk != null && !risk.scoped) {
@@ -446,32 +542,29 @@ internal class AgentRuntimeRunExecutor(
                             " · 目标 " + risk.targets.take(3).joinToString("、"),
                     )
                 }
-                val needsConfirm = (risk != null && !risk.scoped) ||
-                    AgentToolRequirements.requiresConfirmation(call.name, confirmationTools())
-                // 危险动作的信息全在正文里，卡片只承载决定。正文一个字没提时先退回，
-                // 让模型把清单写出来再谈确认，避免用户面对一张不知道要动什么的卡。
-                if (risk != null && !risk.scoped && !narrativeReturned && risk.targets.isNotEmpty()) {
-                    val narrative = lastAssistantText(session)
-                    if (ToolRiskPolicy.missingFromNarrative(risk.targets, narrative).size == risk.targets.size) {
-                        narrativeReturned = true
-                        return@ToolExecutor AgentModelClient.ToolResult(
-                            JSONObject()
-                                .put("ok", false)
-                                .put("code", "NEED_NARRATIVE")
-                                .put(
-                                    "message",
-                                    "本次操作会影响 " + risk.targets.joinToString("、") +
-                                        "。请先用一条正文消息列出这些对象、说明要做什么，" +
-                                        "再重新发起同样的调用；卡片只承载决定，清单写在正文里。",
-                                )
-                                .toString(),
-                        )
-                    }
-                }
-                if (needsConfirm) {
-                    // 同一 run 内一次只弹一张卡：并行工具批次同时要确认时，
-                    // UI 只有一个待决槽位，不排队就会互相覆盖，落单的那张必然超时。
+                if (confirmation.required) {
+                    // 同一 run 内一次只弹一张卡，也在同一把锁中检查「首次补正文」状态。
                     synchronized(confirmationLock) {
+                        runController.throwIfCancelled()
+                        // 危险动作先在本轮正文列出影响范围，卡片只承载决定。
+                        if (risk != null && !risk.scoped && !narrativeReturned && risk.targets.isNotEmpty()) {
+                            val narrative = lastAssistantText(session)
+                            if (ToolRiskPolicy.missingFromNarrative(risk.targets, narrative).size == risk.targets.size) {
+                                narrativeReturned = true
+                                return@ToolExecutor AgentModelClient.ToolResult(
+                                    JSONObject()
+                                        .put("ok", false)
+                                        .put("code", "NEED_NARRATIVE")
+                                        .put(
+                                            "message",
+                                            "本次操作会影响 " + risk.targets.joinToString("、") +
+                                                "。请先用一条正文消息列出这些对象、说明要做什么，" +
+                                                "再重新发起同样的调用；卡片只承载决定，清单写在正文里。",
+                                        )
+                                        .toString(),
+                                )
+                            }
+                        }
                         val confirmName = risk?.category ?: call.name
                         val summary = if (risk != null) {
                             callArgs.optString("command")
@@ -481,17 +574,18 @@ internal class AgentRuntimeRunExecutor(
                         } else {
                             toolArgumentFormatter.summarizeArguments(call)
                         }
-                        session.emit(
-                            AgentEvent.ToolConfirmationRequested(
-                                round = call.round,
-                                toolCallId = call.id,
-                                name = confirmName,
-                                summary = summary,
-                                timeoutMs = TOOL_CONFIRMATION_TIMEOUT_MS,
-                                notice = risk?.let { narrativeNotice(session, it) }.orEmpty(),
-                            ),
-                        )
-                        val decision = awaitToolConfirmation(request.runId, call.id)
+                        val decision = awaitToolConfirmation(request.runId, call.id) {
+                            session.emit(
+                                AgentEvent.ToolConfirmationRequested(
+                                    round = call.round,
+                                    toolCallId = call.id,
+                                    name = confirmName,
+                                    summary = summary,
+                                    timeoutMs = TOOL_CONFIRMATION_TIMEOUT_MS,
+                                    notice = risk?.let { narrativeNotice(session, it) }.orEmpty(),
+                                ),
+                            )
+                        }
                         session.emit(
                             AgentEvent.ToolConfirmationResolved(
                                 round = call.round,
@@ -499,6 +593,7 @@ internal class AgentRuntimeRunExecutor(
                                 decision = decision.wireValue,
                             ),
                         )
+                        if (runController.isCancelled) throw AgentRunCancelledException()
                         if (decision == ToolConfirmationDecision.SUSPENDED) {
                             // 没人应答：整轮终止，不给「换个路径把同一动作再做一遍」留窗口。
                             if (unansweredCategory == null) unansweredCategory = confirmName
@@ -517,6 +612,7 @@ internal class AgentRuntimeRunExecutor(
                                     .toString(),
                             )
                         }
+                        runController.throwIfCancelled()
                         confirmedByUser = true
                     }
                 }
@@ -556,8 +652,6 @@ internal class AgentRuntimeRunExecutor(
                                 .put("message", "Subagent 权限已关闭")
                                 .toString(),
                         )
-                    } else if (call.name == AgentSubagentToolCatalog.PROFILE_TOOL_NAME) {
-                        subagentExecutor.executeProfileManagement(call)
                     } else {
                         subagentExecutor.execute(call.round, call)
                     }
@@ -607,8 +701,14 @@ internal class AgentRuntimeRunExecutor(
                 capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
                 prompt = request.prompt,
                 assistantScreenContext = request.assistantScreenContext,
-                extraSystemContext = scheduledRunContext?.buildSystemGuidance().orEmpty(),
+                extraSystemContext = extraSystemContext,
                 toolFilter = scheduledToolFilter,
+                subagentsDigestProvider = {
+                    SubagentSessionStore.formatCompactionDigest(appContext, browserKey)
+                },
+                onForkHistoryProviderReady = { provider ->
+                    forkHistoryProviderRef.set(provider)
+                },
                 toolExecutor = runToolExecutor,
                 images = request.images,
                 history = request.history,
@@ -779,15 +879,10 @@ internal class AgentRuntimeRunExecutor(
         return synchronized(archivedEvents) { archivedEvents.toList() }
     }
 
-    /**
-     * 正文是给用户看影响范围的唯一载体，卡片只负责决定，所以这里只核对正文有没有漏项。
-     *
-     * 拿不到正文时不做判断——宁可少一条提示，也不要让每张卡都挂着误报。
-     */
-    /** 最近一条助手段落的正文；正文是给用户看影响范围的唯一载体。 */
+    /** 只取本轮助手消息；本轮正文为空时不能借用上一轮的说明。 */
     private fun lastAssistantText(session: AgentRuntimeSession): String =
         session.transcript
-            .lastOrNull { it.role == "assistant" && it.content.isNotBlank() }
+            .lastOrNull { it.role == "assistant" }
             ?.content
             .orEmpty()
 
@@ -879,19 +974,20 @@ internal class AgentRuntimeRunExecutor(
         }
         // destructive 只作用于确认卡：选项卡没有确认语义，不可逆动作必须走不带 options 的形态。
         val destructive = !asOptions && args.optBoolean("destructive", false)
-        session.emit(
-            AgentEvent.ChoiceRequested(
-                round = call.round,
-                toolCallId = call.id,
-                question = question,
-                confirmLabel = confirmLabel,
-                cancelLabel = cancelLabel,
-                destructive = destructive,
-                timeoutMs = CHOICE_TIMEOUT_MS,
-                options = options,
-            ),
-        )
-        val answer = awaitChoice(runId, call.id)
+        val answer = awaitChoice(runId, call.id) {
+            session.emit(
+                AgentEvent.ChoiceRequested(
+                    round = call.round,
+                    toolCallId = call.id,
+                    question = question,
+                    confirmLabel = confirmLabel,
+                    cancelLabel = cancelLabel,
+                    destructive = destructive,
+                    timeoutMs = CHOICE_TIMEOUT_MS,
+                    options = options,
+                ),
+            )
+        }
         session.emit(
             AgentEvent.ChoiceResolved(
                 round = call.round,
@@ -900,6 +996,7 @@ internal class AgentRuntimeRunExecutor(
                 text = answer.text,
             ),
         )
+        if (session.controller.isCancelled) throw AgentRunCancelledException()
         return AgentModelClient.ToolResult(choiceAnswerPayload(answer))
     }
 
@@ -925,6 +1022,80 @@ internal class AgentRuntimeRunExecutor(
          */
         internal val InteractiveChoiceTools = setOf(AgentAskUserToolCatalog.ASK_USER)
 
+        private data class ToolConfirmationAssessment(val risk: ToolRisk?, val required: Boolean)
+
+        private fun assessToolConfirmation(
+            name: String,
+            arguments: JSONObject,
+            executionContext: TerminalExecutionContext,
+            confirmTools: Set<String>,
+        ): ToolConfirmationAssessment {
+            // 实际工作区与共享挂载目录补充策略默认范围；项目 cwd 本身不加入白名单。
+            val riskScopes = with(executionContext) {
+                listOf(androidWorkspacePath, linuxWorkspacePath) + sharedMounts.map { it.sourcePath }
+            }
+            val original = ToolRiskPolicy.assess(name, arguments, riskScopes)
+            val risk = if (original != null && !original.scoped) original else {
+                projectRiskArguments(name, arguments, executionContext)?.let {
+                    ToolRiskPolicy.assess(name, it, riskScopes)
+                } ?: original
+            }
+            return ToolConfirmationAssessment(
+                risk,
+                (risk != null && !risk.scoped) || AgentToolRequirements.requiresConfirmation(name, confirmTools),
+            )
+        }
+
+        /** 上游的项目默认 cwd 可能在工作区之外；只补充判定，不修改实际工具参数。 */
+        private fun projectRiskArguments(
+            name: String,
+            arguments: JSONObject,
+            context: TerminalExecutionContext,
+        ): JSONObject? {
+            val projectCwd = when (arguments.optString("environment").ifBlank { "android" }.lowercase()) {
+                "android" -> context.projectAndroidCwd
+                "linux" -> context.projectLinuxCwd
+                else -> null
+            }?.takeIf { it.isNotBlank() } ?: return null
+            val declaredCwd = arguments.optString("cwd")
+            val cwd = when {
+                declaredCwd.isBlank() -> projectCwd
+                declaredCwd.startsWith("/") || declaredCwd.startsWith("~") -> declaredCwd
+                else -> "${projectCwd.trimEnd('/')}/$declaredCwd"
+            }
+            return when (name) {
+                "terminal", "terminal_job", "terminal_daemon" ->
+                    if (cwd == declaredCwd) null else JSONObject(arguments.toString()).put("cwd", cwd)
+                "write_file", "edit_file" -> {
+                    val path = arguments.optString("path")
+                    if (path.isBlank() || path.startsWith("/") || path.startsWith("~") || path.startsWith("\$HOME")) null
+                    else JSONObject(arguments.toString()).put("path", "${cwd.trimEnd('/')}/$path")
+                }
+                else -> null
+            }
+        }
+
+        /** 与父会话使用同一确认判定；不能安全弹卡的子调用不进入任何工具执行器。 */
+        internal fun rejectSubagentInteractiveCall(
+            call: AgentModelClient.ToolCall,
+            executionContext: TerminalExecutionContext,
+            confirmTools: Set<String>,
+        ): AgentModelClient.ToolResult? {
+            val name = AgentToolAliases.canonical(call.name)
+            val args = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
+            val code = when {
+                name in InteractiveChoiceTools -> "MAIN_AGENT_ONLY"
+                assessToolConfirmation(name, args, executionContext, confirmTools).required -> "SUBAGENT_CONFIRMATION_REQUIRED"
+                else -> return null
+            }
+            return AgentModelClient.ToolResult(
+                JSONObject()
+                    .put("ok", false)
+                    .put("code", code)
+                    .put("message", "工具 $name 需要用户在父会话中作出决定，本次未执行；请在交接报告中交由主 Agent 处理。")
+                    .toString(),
+            )
+        }
 
         internal fun supportsHistoryTool(operation: String): Boolean =
             operation == AgentRuntimeWire.OP_CHAT || operation == AgentRuntimeWire.OP_COMPACT

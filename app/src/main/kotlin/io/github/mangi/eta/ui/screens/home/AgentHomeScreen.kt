@@ -43,6 +43,8 @@ internal fun AgentHomeScreen(
     onResolveChoice: (String, String) -> Unit = { _, _ -> },
     pendingToolConfirmation: PendingToolConfirmation? = null,
     onResolveToolConfirmation: (String) -> Unit = {},
+    emptyContent: (@Composable (Modifier) -> Unit)? = null,
+    inputPlaceholderOverride: String? = null,
     modifier: Modifier = Modifier,
 ) {
     // key 内保持完整分支，避免提前返回遗留无法转换为 DEX 的编译器标记。
@@ -117,6 +119,8 @@ internal fun AgentHomeScreen(
                     onResolveChoice = onResolveChoice,
                     pendingToolConfirmation = pendingToolConfirmation,
                     onResolveToolConfirmation = onResolveToolConfirmation,
+                    emptyContent = emptyContent,
+                    inputPlaceholderOverride = inputPlaceholderOverride,
                     modifier = modifier,
                 )
             }
