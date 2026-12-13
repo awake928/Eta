@@ -147,14 +147,18 @@ class EtaVoicePanelTouchTest {
     fun disabledRecognitionWaitsForContentRevealButNotRemovedEdgeGlow() =
         withPanel(recognitionEnabled = false, initialFrames = 1) { panel ->
             panel.gainWindowFocus()
-            panel.advance(10)
             assertEquals(0, panel.entrances)
-            assertEquals(0, panel.keyboardShows)
-            assertFalse(panel.hasMicrophone())
+            assertEquals(0, panel.contentReveals)
+            // Robolectric 的时钟还会随布局推进，固定 10 帧可能已超过入场动画时长。
+            panel.advanceUntil {
+                if (panel.contentReveals == 0) {
+                    assertEquals("输入栏尚在显现时不能请求键盘", 0, panel.keyboardShows)
+                    assertFalse(panel.textInputFocused())
+                }
+                panel.contentReveals == 1
+            }
             assertTrue(panel.hasTextInput())
-            assertEquals("输入栏尚在显现时不能交接焦点，实际显现耗时=${panel.revealDurationMs}", 0, panel.contentReveals)
-            assertEquals(0, panel.keyboardShows)
-            panel.advanceUntil { panel.contentReveals == 1 }
+            assertFalse(panel.hasMicrophone())
             assertTrue("显现应形成可感知的独立阶段", panel.revealDurationMs >= 200)
             panel.advance(8)
             assertEquals(1, panel.contentReveals)
