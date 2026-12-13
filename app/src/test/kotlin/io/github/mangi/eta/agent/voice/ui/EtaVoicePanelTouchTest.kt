@@ -130,17 +130,13 @@ class EtaVoicePanelTouchTest {
     }
 
     @Test
-    fun disabledRecognitionWaitsForBothWakeAndContentRevealBeforeKeyboard() =
+    fun disabledRecognitionWaitsForContentRevealButNotRemovedEdgeGlow() =
         withPanel(recognitionEnabled = false, initialFrames = 1) { panel ->
             panel.gainWindowFocus()
             panel.advance(10)
             assertEquals(0, panel.entrances)
             assertEquals(0, panel.keyboardShows)
-            assertFalse(panel.hasTextInput())
             assertFalse(panel.hasMicrophone())
-            panel.advanceUntil { panel.entrances == 1 }
-            panel.advance(1)
-            assertEquals(1, panel.entrances)
             assertTrue(panel.hasTextInput())
             assertEquals("输入栏尚在显现时不能交接焦点，实际显现耗时=${panel.revealDurationMs}", 0, panel.contentReveals)
             assertEquals(0, panel.keyboardShows)
@@ -155,7 +151,7 @@ class EtaVoicePanelTouchTest {
             panel.recognitionEnabled.value = true
             panel.advance()
             assertTrue(panel.hasMicrophone())
-            assertEquals(1, panel.entrances)
+            assertEquals(0, panel.entrances)
             assertEquals(1, panel.contentReveals)
         }
 
@@ -173,9 +169,8 @@ class EtaVoicePanelTouchTest {
     fun dismissingDuringTextRevealDoesNotRequestKeyboardLater() =
         withPanel(recognitionEnabled = false, initialFrames = 1) { panel ->
             panel.gainWindowFocus()
-            panel.advanceUntil { panel.entrances == 1 }
-            panel.advance(1)
-            assertEquals(1, panel.entrances)
+            panel.advance(4)
+            assertEquals(0, panel.entrances)
             assertEquals(0, panel.contentReveals)
             panel.close()
             panel.advance()
@@ -187,8 +182,7 @@ class EtaVoicePanelTouchTest {
     fun manualInputFocusDuringRevealCancelsAutomaticKeyboardRequest() =
         withPanel(recognitionEnabled = false, initialFrames = 1) { panel ->
             panel.gainWindowFocus()
-            panel.advanceUntil { panel.entrances == 1 }
-            panel.advance(1)
+            panel.advance(4)
             panel.focusTextInput()
             panel.advance(3)
             assertTrue(panel.textInputFocused())
@@ -263,14 +257,14 @@ class EtaVoicePanelTouchTest {
         assertFalse(panel.hasTextInput())
         assertTrue(panel.hasActionDescription(R.string.voice_use_keyboard))
         assertTrue(panel.hasActionDescription(R.string.voice_finish_speech))
-        panel.assertSuggestionCapsulesTopUnclipped()
+        panel.assertSuggestionsAbsent()
         panel.clickActionDescription(R.string.voice_use_keyboard)
         assertEquals(1, panel.keyboardSwitches)
         panel.speech.value = EtaSpeechState()
         panel.advance(30)
         assertTrue(panel.hasTextInput())
         assertTrue(panel.hasMicrophone())
-        panel.assertSuggestionCapsulesTopUnclipped()
+        panel.assertSuggestionsAbsent()
     }
 
     @Test
@@ -446,6 +440,7 @@ class EtaVoicePanelTouchTest {
         val state = mutableStateOf(EtaVoiceUiState())
         val speech = mutableStateOf(EtaSpeechState())
         val recognitionEnabled = mutableStateOf(recognitionEnabled)
+        // 与 EtaAssistantOverlayService 一致，挂载窗口后即允许显现，不再等待已移除的光带回调。
         private val entranceComplete = mutableStateOf(false)
         private val inputFocusRequestKey = mutableStateOf(-1)
         var entrances = 0
@@ -517,6 +512,8 @@ class EtaVoicePanelTouchTest {
                 }
             }
             activity.setContentView(view)
+            wakeFinishedAt = SystemClock.uptimeMillis()
+            entranceComplete.value = true
         }
 
         fun close() {
@@ -613,33 +610,14 @@ class EtaVoicePanelTouchTest {
             }
         }
 
-        fun assertSuggestionCapsulesTopUnclipped() {
-            val view = root().view
-            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            try {
-                view.draw(Canvas(bitmap))
-                for (resId in listOf(
-                    R.string.voice_i18n_suggestion_summarize_screen,
-                    R.string.voice_i18n_suggestion_explain_page,
-                    R.string.voice_i18n_suggestion_extract_key_info,
-                )) {
-                    val label = activity.getString(resId)
-                    val node = requireNotNull(findByText(label)) { "未找到建议胶囊：$label" }
-                    val bounds = node.boundsInRoot
-                    val sampleX = bounds.center.x.toInt()
-                    val topPixel = bitmap.getPixel(sampleX, (bounds.top + dp(3f)).toInt())
-                    val bottomPixel = bitmap.getPixel(sampleX, (bounds.bottom - dp(3f)).toInt())
-                    assertTrue(
-                        "建议胶囊顶部不应被斜向裁切：$label topAlpha=${topPixel ushr 24}",
-                        (topPixel ushr 24) > 235,
-                    )
-                    assertTrue(
-                        "建议胶囊上下边缘亮度应连续一致：$label top=${Integer.toHexString(topPixel)} bottom=${Integer.toHexString(bottomPixel)}",
-                        kotlin.math.abs(((topPixel shr 16) and 0xFF) - ((bottomPixel shr 16) and 0xFF)) <= 8,
-                    )
-                }
-            } finally {
-                bitmap.recycle()
+        fun assertSuggestionsAbsent() {
+            for (resId in listOf(
+                R.string.voice_i18n_suggestion_summarize_screen,
+                R.string.voice_i18n_suggestion_explain_page,
+                R.string.voice_i18n_suggestion_extract_key_info,
+            )) {
+                val label = activity.getString(resId)
+                assertTrue("不应恢复已移除的建议胶囊：$label", findByText(label) == null)
             }
         }
 
