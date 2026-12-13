@@ -105,11 +105,20 @@ internal data class EtaVoiceUiState(
 private val AssistantEnterEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
 private val AssistantExitEasing = CubicBezierEasing(0.30f, 0f, 1f, 1f)
 
-/**
- * When attachments are enabled, host this panel in a full-window glass host. A service that
- * handles Back directly can invoke the nullable handler from [onAttachmentDismissHandlerChanged]
- * before closing the panel; the handler returns true only if it dismissed an attachment overlay.
- */
+/** 系统助理覆盖在其他应用上，不能使用带不透明全屏 Scaffold 的玻璃宿主。 */
+@Composable
+internal fun AssistantOverlayTheme(
+    appearance: io.github.mangi.eta.data.model.AppearanceSettings,
+    content: @Composable () -> Unit,
+) {
+    io.github.mangi.eta.ui.app.AgentAppTheme(
+        appearance = appearance,
+        provideGlassHost = false,
+        applyDensityScale = false,
+        content = content,
+    )
+}
+
 @Composable
 internal fun EtaVoicePanel(
     speechLevel: () -> Float,
@@ -136,8 +145,6 @@ internal fun EtaVoicePanel(
     onStop: () -> Unit,
     onClose: () -> Unit,
     onOpenConversation: () -> Unit,
-    attachments: AssistantAttachmentsUi = AssistantAttachmentsUi(),
-    onAttachmentDismissHandlerChanged: ((() -> Boolean)?) -> Unit = {},
 ) {
     val colors = rememberEtaVoicePanelColors()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -329,8 +336,6 @@ internal fun EtaVoicePanel(
                 onStop = onStop,
                 onClose = onClose,
                 onOpenConversation = onOpenConversation,
-                attachments = attachments,
-                onAttachmentDismissHandlerChanged = onAttachmentDismissHandlerChanged,
             )
         }
     }
@@ -363,8 +368,6 @@ private fun BoxScope.AssistantPanel(
     onStop: () -> Unit,
     onClose: () -> Unit,
     onOpenConversation: () -> Unit,
-    attachments: AssistantAttachmentsUi,
-    onAttachmentDismissHandlerChanged: ((() -> Boolean)?) -> Unit,
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -767,8 +770,6 @@ private fun BoxScope.AssistantPanel(
             onInputEdited = onInputEdited,
             onSubmit = onSubmit,
             onStop = onStop,
-            attachments = attachments,
-            onAttachmentDismissHandlerChanged = onAttachmentDismissHandlerChanged,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(

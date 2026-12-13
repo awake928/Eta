@@ -18,27 +18,19 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -47,9 +39,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -63,16 +53,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -90,45 +75,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
-import io.github.mangi.eta.agent.voice.AssistantAttachmentPick
-import io.github.mangi.eta.ui.components.chat.AttachmentMenu
-import io.github.mangi.eta.ui.components.chat.PendingFileReferenceStrip
-import io.github.mangi.eta.ui.components.chat.decodeDataUrlBitmap
-import io.github.mangi.eta.ui.model.PendingFileReferenceUi
-import io.github.mangi.eta.ui.model.PendingImageUi
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Add
-import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 private val ComposerModeEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
-private val AssistantActionButtonSize = 38.dp
-private const val AssistantNeutralActionIconAlpha = 0.42f
-// Matches the ColorOS keyboard send key (RGB 97, 111, 242).
-private val AssistantSendActionColor = Color(0xFF616FF2)
-
-internal data class AssistantAttachmentsUi(
-    val images: List<PendingImageUi> = emptyList(),
-    val imeRestorePreviewIds: Set<String> = emptySet(),
-    val files: List<PendingFileReferenceUi> = emptyList(),
-    val busy: Boolean = false,
-    val onPick: (AssistantAttachmentPick) -> Unit = {},
-    val onPath: (String) -> Unit = {},
-    val onRemoveImage: (String) -> Unit = {},
-    val onRemoveFile: (String) -> Unit = {},
-    val enabled: Boolean = false,
-)
 
 @Composable
 internal fun AssistantComposer(
@@ -149,25 +103,13 @@ internal fun AssistantComposer(
     onInputEdited: () -> Unit,
     onSubmit: () -> Unit,
     onStop: () -> Unit,
-    attachments: AssistantAttachmentsUi,
-    onAttachmentDismissHandlerChanged: ((() -> Boolean)?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 按住说话期间保持输入栏：切换布局会移除正被按住的按钮，松手事件随之丢失。
     val voiceMode = recognitionEnabled && speech.active && !speech.holdToTalk && state.messages.isEmpty()
 
-    var inputContainerTopPx by remember { mutableFloatStateOf(0f) }
-    Column(
-        modifier = if (attachments.enabled) {
-            modifier.onGloballyPositioned { inputContainerTopPx = it.boundsInWindow().top }
-        } else {
-            modifier
-        },
-    ) {
+    Column(modifier = modifier) {
         if (recognitionEnabled) EtaSpeechFeedback(speech, colors, onOpenSpeechSettings)
-        if (attachments.enabled && !voiceMode) {
-            AssistantAttachmentPreviews(attachments, colors)
-        }
         AnimatedContent(
             targetState = voiceMode,
             transitionSpec = {
@@ -209,9 +151,6 @@ internal fun AssistantComposer(
                     onInputEdited = onInputEdited,
                     onSubmit = onSubmit,
                     onStop = onStop,
-                    attachments = attachments,
-                    inputContainerTopPx = inputContainerTopPx,
-                    onAttachmentDismissHandlerChanged = onAttachmentDismissHandlerChanged,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -236,9 +175,6 @@ private fun AssistantInputBar(
     onInputEdited: () -> Unit,
     onSubmit: () -> Unit,
     onStop: () -> Unit,
-    attachments: AssistantAttachmentsUi,
-    inputContainerTopPx: Float,
-    onAttachmentDismissHandlerChanged: ((() -> Boolean)?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (!speech.active && speech.hasFeedback) {
@@ -248,10 +184,7 @@ private fun AssistantInputBar(
             onInputEdited()
         }
     }
-    // Attachments never turn the microphone into Send. Only gate the text-send action.
     val canSubmit = input.text.isNotBlank() && state.phase != EtaVoicePhase.PROCESSING
-    val textSendEnabled = canSubmit && !attachments.busy
-    val textSendBlocked = canSubmit && !textSendEnabled && !speech.active
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val windowInfo = LocalWindowInfo.current
@@ -298,17 +231,18 @@ private fun AssistantInputBar(
     val trailingAction = when {
         speech.active -> onFinishSpeech
         state.phase == EtaVoicePhase.PROCESSING -> onStop
-        canSubmit || !recognitionEnabled -> { { if (textSendEnabled) onSubmit() } }
+        canSubmit || !recognitionEnabled -> onSubmit
         else -> { { onMicrophone(false) } }
     }
     val trailingEnabled = speech.phase != EtaSpeechPhase.RECOGNIZING &&
-        (recognitionEnabled || canSubmit || state.phase == EtaVoicePhase.PROCESSING) &&
-        !textSendBlocked
+        (recognitionEnabled || canSubmit || state.phase == EtaVoicePhase.PROCESSING)
+    // ColorOS 键盘发送键实测色 rgb(97,111,242)，比主题 primary 更深也更偏紫。
+    val sendActionColor = Color(0xFF616FF2)
     val trailingContainerColor by animateColorAsState(
         targetValue = when {
-            speech.holdToTalk -> AssistantSendActionColor
+            speech.holdToTalk -> sendActionColor
             speech.active || state.phase == EtaVoicePhase.PROCESSING -> colors.inputPrimary
-            canSubmit && !textSendBlocked -> AssistantSendActionColor
+            canSubmit -> sendActionColor
             else -> colors.controlSurface
         },
         animationSpec = tween(180, easing = FastOutSlowInEasing),
@@ -316,10 +250,10 @@ private fun AssistantInputBar(
     )
     val trailingIconTint by animateColorAsState(
         targetValue = when {
-            speech.holdToTalk || (canSubmit && !textSendBlocked) -> colors.onAccent
+            speech.holdToTalk || canSubmit -> colors.onAccent
             speech.active || state.phase == EtaVoicePhase.PROCESSING ->
                 if (colors.dark) Color(0xFF17191E) else Color.White
-            !trailingEnabled -> colors.inputTertiary.copy(alpha = AssistantNeutralActionIconAlpha)
+            !trailingEnabled -> colors.inputTertiary.copy(alpha = 0.42f)
             else -> colors.inputPrimary
         },
         animationSpec = tween(180, easing = FastOutSlowInEasing),
@@ -357,19 +291,9 @@ private fun AssistantInputBar(
                 indication = null,
                 onClick = {},
             )
-            .padding(start = if (attachments.enabled) 6.dp else 18.dp, end = 6.dp),
+            .padding(start = 18.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (attachments.enabled) {
-            AssistantAttachmentButton(
-                attachments = attachments,
-                enabled = inputEnabled && !attachments.busy,
-                inputContainerTopPx = inputContainerTopPx,
-                colors = colors,
-                onDismissHandlerChanged = onAttachmentDismissHandlerChanged,
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-        }
         BasicTextField(
             state = input,
             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
@@ -389,7 +313,7 @@ private fun AssistantInputBar(
             ),
             cursorBrush = SolidColor(colors.accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            onKeyboardAction = { if (textSendEnabled) onSubmit() },
+            onKeyboardAction = { if (canSubmit) onSubmit() },
             decorator = { innerTextField ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (input.text.isEmpty() && speech.holdToTalk) {
@@ -409,8 +333,10 @@ private fun AssistantInputBar(
             },
         )
         AssistantTrailingButton(
+            glyphKind = glyphKind,
             contentDescription = stringResource(trailingDescription),
             containerColor = trailingContainerColor,
+            iconTint = trailingIconTint,
             accentColor = colors.accent,
             holdingSpeech = speech.holdToTalk,
             speechLevel = speechLevel,
@@ -420,154 +346,6 @@ private fun AssistantInputBar(
             onHoldStart = { onMicrophone(true) },
             onHoldEnd = onFinishSpeech,
             onHoldCancel = onCancelSpeech,
-        ) {
-            AssistantTrailingGlyph(glyphKind, trailingIconTint)
-        }
-    }
-}
-
-@Composable
-private fun AssistantAttachmentButton(
-    attachments: AssistantAttachmentsUi,
-    enabled: Boolean,
-    inputContainerTopPx: Float,
-    colors: EtaVoicePanelColors,
-    onDismissHandlerChanged: ((() -> Boolean)?) -> Unit,
-) {
-    val hasAttachments = attachments.images.isNotEmpty() || attachments.files.isNotEmpty()
-    val highlighted = enabled && hasAttachments
-    val containerColor by animateColorAsState(
-        targetValue = if (highlighted) AssistantSendActionColor else colors.controlSurface,
-        animationSpec = tween(180, easing = FastOutSlowInEasing),
-        label = "assistant_attachment_bg",
-    )
-    val iconTint by animateColorAsState(
-        targetValue = when {
-            highlighted -> colors.onAccent
-            enabled -> colors.inputTertiary.copy(alpha = AssistantNeutralActionIconAlpha)
-            else -> colors.inputTertiary.copy(alpha = 0.26f)
-        },
-        animationSpec = tween(180, easing = FastOutSlowInEasing),
-        label = "assistant_attachment_tint",
-    )
-    AttachmentMenu(
-        inputContainerTopPx = inputContainerTopPx,
-        anchorCornerRadius = AssistantActionButtonSize / 2,
-        enabled = enabled,
-        horizontalAlignment = Alignment.Start,
-        onPick = attachments.onPick,
-        onPath = attachments.onPath,
-        onDismissHandlerChanged = onDismissHandlerChanged,
-        anchorContent = { AssistantAttachmentAddGlyph(iconTint) },
-    ) { anchorModifier, iconModifier, openMenu ->
-        AssistantTrailingButton(
-            contentDescription = stringResource(
-                if (attachments.busy) R.string.page_busy_0212cc else R.string.ui_add_attachment_dba9e8,
-            ),
-            containerColor = containerColor,
-            enabled = enabled,
-            onClick = openMenu,
-            modifier = anchorModifier,
-        ) {
-            if (attachments.busy) {
-                CircularProgressIndicator(size = 19.dp, strokeWidth = 1.8.dp, modifier = iconModifier)
-            } else {
-                AssistantAttachmentAddGlyph(iconTint, iconModifier)
-            }
-        }
-    }
-}
-
-@Composable
-private fun AssistantAttachmentAddGlyph(tint: Color, modifier: Modifier = Modifier) {
-    Icon(
-        painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
-        contentDescription = null,
-        modifier = Modifier.size(19.dp).then(modifier),
-        tint = tint,
-    )
-}
-
-@Composable
-private fun AssistantAttachmentPreviews(attachments: AssistantAttachmentsUi, colors: EtaVoicePanelColors) {
-    if (attachments.images.isNotEmpty()) {
-        val deferredIds = attachments.imeRestorePreviewIds
-        var imeSettled by remember(deferredIds) { mutableStateOf(deferredIds.isEmpty()) }
-        val density = LocalDensity.current
-        val tileSizePx = with(density) { 56.dp.roundToPx() }
-        if (!imeSettled) {
-            val windowInfo = LocalWindowInfo.current
-            val ime = WindowInsets.ime
-            val target = WindowInsets.imeAnimationTarget
-            LaunchedEffect(deferredIds, windowInfo, density, ime, target) {
-                // Some IMEs never report animated insets (including hardware keyboard mode).
-                // The timeout still reveals the previews when that happens.
-                withTimeoutOrNull(750L) {
-                    snapshotFlow { windowInfo.isWindowFocused }.first { it }
-                    snapshotFlow {
-                        val end = target.getBottom(density)
-                        end > 0 && ime.getBottom(density) == end
-                    }.first { it }
-                    withFrameNanos { }
-                }
-                imeSettled = true
-            }
-        }
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(attachments.images, key = { it.id }) { image ->
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.controlSurface),
-                ) {
-                    // Reserve the tile before the IME animates, but don't upload newly
-                    // imported bitmaps during that transition. Existing tiles stay visible.
-                    if (imeSettled || image.id !in deferredIds) {
-                        val preview by produceState<ImageBitmap?>(null, image.id, tileSizePx) {
-                            value = withContext(Dispatchers.Default) {
-                                decodeDataUrlBitmap(image.dataUrl, maxDimensionPx = tileSizePx)
-                            }
-                        }
-                        preview?.let { bitmap ->
-                            Image(
-                                bitmap = bitmap,
-                                contentDescription = stringResource(R.string.chat_image_attachment),
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(32.dp)
-                            .clickable(role = Role.Button) { attachments.onRemoveImage(image.id) },
-                        contentAlignment = Alignment.TopEnd,
-                    ) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
-                            contentDescription = stringResource(R.string.ui_remove_image_089db3),
-                            tint = Color.White,
-                            modifier = Modifier
-                                .padding(4.dp)
-                                .size(18.dp)
-                                .background(Color.Black.copy(alpha = 0.58f), CircleShape)
-                                .padding(3.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-    if (attachments.files.isNotEmpty()) {
-        PendingFileReferenceStrip(
-            references = attachments.files,
-            onRemoveReference = attachments.onRemoveFile,
-            modifier = Modifier.padding(bottom = 8.dp),
         )
     }
 }
@@ -578,19 +356,19 @@ private fun AssistantAttachmentPreviews(attachments: AssistantAttachmentsUi, col
  */
 @Composable
 private fun AssistantTrailingButton(
+    glyphKind: AssistantGlyphKind,
     contentDescription: String,
     containerColor: Color,
+    iconTint: Color,
+    accentColor: Color,
+    holdingSpeech: Boolean,
+    speechLevel: () -> Float,
     enabled: Boolean,
+    holdToTalkAvailable: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    accentColor: Color = Color.Unspecified,
-    holdingSpeech: Boolean = false,
-    speechLevel: () -> Float = { 0f },
-    holdToTalkAvailable: Boolean = false,
-    onHoldStart: () -> Unit = {},
-    onHoldEnd: () -> Unit = {},
-    onHoldCancel: () -> Unit = {},
-    content: @Composable () -> Unit,
+    onHoldStart: () -> Unit,
+    onHoldEnd: () -> Unit,
+    onHoldCancel: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     val press = rememberAssistantPressMotion()
@@ -601,8 +379,8 @@ private fun AssistantTrailingButton(
     val currentHoldCancel by rememberUpdatedState(onHoldCancel)
 
     Box(
-        modifier = modifier
-            .size(AssistantActionButtonSize)
+        modifier = Modifier
+            .size(38.dp)
             .graphicsLayer {
                 val scale = press.scale.value * if (holdingSpeech) 1.06f else 1f
                 scaleX = scale
@@ -677,27 +455,22 @@ private fun AssistantTrailingButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        content()
-    }
-}
-
-@Composable
-private fun AssistantTrailingGlyph(glyphKind: AssistantGlyphKind, iconTint: Color) {
-    AnimatedContent(
-        targetState = glyphKind,
-        transitionSpec = {
-            (fadeIn(tween(140)) + scaleIn(tween(170, easing = ComposerModeEasing), initialScale = 0.72f))
-                .togetherWith(
-                    fadeOut(tween(90)) + scaleOut(tween(110), targetScale = 0.72f),
-                )
-        },
-        label = "assistant_trailing_glyph",
-    ) { targetGlyph ->
-        AssistantActionGlyph(
-            kind = targetGlyph,
-            tint = iconTint,
-            modifier = Modifier.size(if (targetGlyph == AssistantGlyphKind.Stop) 18.dp else 19.dp),
-        )
+        AnimatedContent(
+            targetState = glyphKind,
+            transitionSpec = {
+                (fadeIn(tween(140)) + scaleIn(tween(170, easing = ComposerModeEasing), initialScale = 0.72f))
+                    .togetherWith(
+                        fadeOut(tween(90)) + scaleOut(tween(110), targetScale = 0.72f),
+                    )
+            },
+            label = "assistant_trailing_glyph",
+        ) { targetGlyph ->
+            AssistantActionGlyph(
+                kind = targetGlyph,
+                tint = iconTint,
+                modifier = Modifier.size(if (targetGlyph == AssistantGlyphKind.Stop) 18.dp else 19.dp),
+            )
+        }
     }
 }
 

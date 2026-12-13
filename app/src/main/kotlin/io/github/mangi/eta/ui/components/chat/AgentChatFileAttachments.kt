@@ -35,13 +35,11 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -64,7 +62,6 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferenceKind
-import io.github.mangi.eta.agent.voice.AssistantAttachmentPick
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -201,6 +198,13 @@ internal fun AgentAttachmentPickerButton(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    var showPopup by remember { mutableStateOf(false) }
+    var showPathDialog by remember { mutableStateOf(false) }
+    val pathInputState = remember { TextFieldState() }
+    var buttonTopPx by remember { mutableFloatStateOf(0f) }
+    var buttonBottomPx by remember { mutableFloatStateOf(0f) }
+    var measuredPopupHeightPx by remember { mutableFloatStateOf(0f) }
+    val popupAnchor = rememberGlassPopupAnchor()
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(),
     ) { uris ->
@@ -225,101 +229,24 @@ internal fun AgentAttachmentPickerButton(
         if (uri != null) onAttachFolder(uri.toString())
     }
 
-    val iconTint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-    AttachmentMenu(
-        inputContainerTopPx = inputContainerTopPx,
-        anchorCornerRadius = 17.dp,
-        glassBackdrop = glassBackdrop,
-        onPick = { pick ->
-            when (pick) {
-                AssistantAttachmentPick.IMAGE -> photoPicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                )
-                AssistantAttachmentPick.FILE -> filePicker.launch(arrayOf("*/*"))
-                AssistantAttachmentPick.FOLDER -> folderPicker.launch(null)
-            }
-        },
-        onPath = onAttachFilePath,
-        modifier = modifier,
-        anchorContent = {
-            Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
-                contentDescription = null,
-                modifier = Modifier.size(23.dp),
-                tint = iconTint,
+    val options = listOf(
+        stringResource(R.string.attachment_image),
+        stringResource(R.string.attachment_file),
+        stringResource(R.string.attachment_folder),
+        stringResource(R.string.attachment_enter_path),
+    )
+    val onSelectOption: (Int) -> Unit = { index ->
+        when (index) {
+            0 -> photoPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
             )
-        },
-    ) { anchorModifier, iconModifier, openMenu ->
-        IconButton(
-            onClick = openMenu,
-            minWidth = 34.dp,
-            minHeight = 34.dp,
-            modifier = anchorModifier,
-        ) {
-            Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
-                contentDescription = stringResource(R.string.ui_add_attachment_dba9e8),
-                modifier = Modifier.size(23.dp).then(iconModifier),
-                tint = iconTint,
-            )
-        }
-    }
-}
-
-/** Shared attachment UI; the caller owns the pickers and renders the actual anchor button. */
-@Composable
-internal fun AttachmentMenu(
-    inputContainerTopPx: Float,
-    anchorCornerRadius: Dp,
-    onPick: (AssistantAttachmentPick) -> Unit,
-    onPath: (String) -> Unit,
-    anchorContent: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    glassBackdrop: Backdrop? = null,
-    enabled: Boolean = true,
-    horizontalAlignment: Alignment.Horizontal = Alignment.End,
-    onDismissHandlerChanged: ((() -> Boolean)?) -> Unit = {},
-    button: @Composable (anchorModifier: Modifier, iconModifier: Modifier, openMenu: () -> Unit) -> Unit,
-) {
-    var showPopup by remember { mutableStateOf(false) }
-    var showPathDialog by remember { mutableStateOf(false) }
-    val pathInputState = remember { TextFieldState() }
-    var buttonTopPx by remember { mutableFloatStateOf(0f) }
-    var buttonBottomPx by remember { mutableFloatStateOf(0f) }
-    var measuredPopupHeightPx by remember { mutableFloatStateOf(0f) }
-    val popupAnchor = rememberGlassPopupAnchor()
-
-    LaunchedEffect(enabled) {
-        if (!enabled) {
-            showPopup = false
-            showPathDialog = false
-        }
-    }
-    // Service windows can route Back here when they don't have a NavigationEventDispatcherOwner.
-    val dismissHandlerChanged by rememberUpdatedState(onDismissHandlerChanged)
-    val overlayVisible = enabled && (showPopup || showPathDialog)
-    DisposableEffect(overlayVisible) {
-        if (overlayVisible) {
-            dismissHandlerChanged {
-                when {
-                    showPathDialog -> {
-                        showPathDialog = false
-                        true
-                    }
-                    showPopup -> {
-                        showPopup = false
-                        true
-                    }
-                    else -> false
-                }
+            1 -> filePicker.launch(arrayOf("*/*"))
+            2 -> folderPicker.launch(null)
+            3 -> {
+                pathInputState.clearText()
+                showPathDialog = true
             }
         }
-        onDispose { if (overlayVisible) dismissHandlerChanged(null) }
-    }
-
-    fun selectPick(pick: AssistantAttachmentPick) {
-        showPopup = false
-        onPick(pick)
     }
 
     val popupLayout = rememberInputBarPopupLayout(
@@ -328,61 +255,73 @@ internal fun AttachmentMenu(
         anchorBottomPx = buttonBottomPx,
         measuredHeightPx = measuredPopupHeightPx,
     )
-    val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
     Box(modifier = modifier) {
-        button(
-            Modifier
-                .glassPopupAnchor(anchor = popupAnchor, cornerRadius = anchorCornerRadius)
+        IconButton(
+            onClick = { showPopup = true },
+            minWidth = 34.dp,
+            minHeight = 34.dp,
+            modifier = Modifier
+                .glassPopupAnchor(
+                    anchor = popupAnchor,
+                    cornerRadius = 17.dp,
+                )
                 .onGloballyPositioned {
                     val bounds = it.boundsInWindow()
                     buttonTopPx = bounds.top
                     buttonBottomPx = bounds.bottom
                 },
-            Modifier.glassPopupAnchorContent(popupAnchor),
-        ) { if (enabled) showPopup = true }
+        ) {
+            Icon(
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
+                contentDescription = stringResource(R.string.ui_add_attachment_dba9e8),
+                modifier = Modifier
+                    .size(23.dp)
+                    .glassPopupAnchorContent(popupAnchor),
+                tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+            )
+        }
+        val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
+        val optionIcons = listOf(
+            rememberSymbolVector(MiuixIcons.Symbol.Image),
+            rememberSymbolVector(MiuixIcons.Symbol.File),
+            rememberSymbolVector(MiuixIcons.Symbol.Folder),
+            rememberSymbolVector(MiuixIcons.Symbol.Edit),
+        )
         TopLayer {
             GlassTransformPopup(
-                show = enabled && showPopup,
+                show = showPopup,
                 onDismissRequest = { showPopup = false },
                 anchor = popupAnchor,
                 backdrop = overlayBackdrop,
-                horizontalAlignment = horizontalAlignment,
                 gap = popupLayout.gap,
                 sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
                 onMeasured = { measuredPopupHeightPx = it.height },
-                anchorContent = anchorContent,
+                anchorContent = {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
+                        contentDescription = null,
+                        modifier = Modifier.size(23.dp),
+                        tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                    )
+                },
             ) {
-                GlassPopupItem(
-                    text = stringResource(R.string.attachment_image),
-                    icon = rememberSymbolVector(MiuixIcons.Symbol.Image),
-                    onClick = { selectPick(AssistantAttachmentPick.IMAGE) },
-                )
-                GlassPopupItem(
-                    text = stringResource(R.string.attachment_file),
-                    icon = rememberSymbolVector(MiuixIcons.Symbol.File),
-                    onClick = { selectPick(AssistantAttachmentPick.FILE) },
-                )
-                GlassPopupItem(
-                    text = stringResource(R.string.attachment_folder),
-                    icon = rememberSymbolVector(MiuixIcons.Symbol.Folder),
-                    onClick = { selectPick(AssistantAttachmentPick.FOLDER) },
-                )
-                GlassPopupItem(
-                    text = stringResource(R.string.attachment_enter_path),
-                    icon = rememberSymbolVector(MiuixIcons.Symbol.Edit),
-                    onClick = {
-                        showPopup = false
-                        pathInputState.clearText()
-                        showPathDialog = true
-                    },
-                )
+                options.forEachIndexed { index, option ->
+                    GlassPopupItem(
+                        text = option,
+                        icon = optionIcons[index],
+                        onClick = {
+                            showPopup = false
+                            onSelectOption(index)
+                        },
+                    )
+                }
             }
         }
     }
 
     GlassDialog(
-        show = enabled && showPathDialog,
-        backdrop = overlayBackdrop,
+        show = showPathDialog,
+        backdrop = currentGlassOverlayBackdrop() ?: glassBackdrop,
         title = stringResource(R.string.ui_input_file_path_36d474),
         summary = stringResource(R.string.ui_supports_files_and_folders_under_internal_storage_or_520786),
         onDismissRequest = { showPathDialog = false },
@@ -403,7 +342,7 @@ internal fun AttachmentMenu(
                 onConfirm = {
                     val path = pathInputState.text.toString().trim()
                     showPathDialog = false
-                    onPath(path)
+                    onAttachFilePath(path)
                 },
                 modifier = Modifier.padding(top = 16.dp),
             )
