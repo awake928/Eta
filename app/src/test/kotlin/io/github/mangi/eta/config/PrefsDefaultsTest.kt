@@ -5,9 +5,27 @@ import io.github.mangi.eta.data.model.ReasoningEffort
 import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PrefsDefaultsTest {
+    @Test
+    fun reEnablingMergedToolsClearsOnlyTheirOldSwitches() {
+        val disabled = setOf("ask_choice", "choose", "search_coloros_notes", "delete_note", "app_state_control")
+        assertFalse(Prefs.isToolEnabledInSet("ask_user", disabled))
+        assertFalse(Prefs.isToolEnabledInSet("search_notes", disabled))
+        assertTrue(Prefs.isToolEnabledInSet("note", disabled))
+        assertTrue(Prefs.isToolEnabledInSet("read_note", disabled))
+        assertFalse(Prefs.isToolEnabledInSet("search_coloros_notes", setOf("search_notes")))
+        assertFalse(Prefs.isToolEnabledInSet("note", disabled + setOf("create_note", "read_note")))
+        assertFalse(Prefs.isToolEnabledInSet("app_state_control", disabled))
+        assertTrue(Prefs.isToolEnabledInSet("device_control", disabled))
+        val updated = Prefs.applyToolToggle(disabled, listOf("ask_user", "note"), enabled = true)
+        assertEquals(setOf("app_state_control"), updated)
+        assertEquals("personal_search", Prefs.canonicalToolSwitchId("search_coloros_memories"))
+        assertFalse(Prefs.isToolEnabledInSet("search_coloros_memories", setOf("personal_search")))
+    }
+
     @Test
     fun defaultsMatchRecommendedInitialSettings() {
         assertEquals(

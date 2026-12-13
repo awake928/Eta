@@ -179,11 +179,10 @@ internal object AgentConversationCodec {
     fun transcript(
         messages: List<AgentMessage>,
         startIndex: Int = 0,
-        sensitiveToolCallIds: Set<String> = emptySet(),
     ): List<AgentModelClient.ConversationMessage> {
         if (startIndex >= messages.size) return emptyList()
-        val redactedIds = sensitiveToolCallIds.toMutableSet()
-        for (index in startIndex until messages.size) {
+        val redactedIds = mutableSetOf<String>()
+        for (index in messages.indices) {
             val assistant = messages[index] as? AgentMessage.Assistant ?: continue
             assistant.toolCalls
                 .filter { AgentSensitiveToolPolicy.isSensitive(it.name) }

@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
+import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.catalog.AgentAskUserToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
@@ -44,6 +45,7 @@ import io.github.mangi.eta.agent.tool.AgentToolAliases
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.PendingSkillConflictCapabilityParser
+import io.github.mangi.eta.agent.tool.ToolConfirmationAssessment
 import io.github.mangi.eta.agent.tool.ToolConfirmationDecision
 import io.github.mangi.eta.agent.tool.ToolConfirmationUnansweredException
 import io.github.mangi.eta.agent.tool.ToolExecutionDecision
@@ -82,6 +84,7 @@ internal class AgentRuntimeRunExecutor(
     private val snapshotRequest: (AgentRuntimeWire.RunRequest) -> AgentRuntimeWire.RunRequest,
     private val guiControl: GuiControlCoordinator,
     private val onAcceptedEvent: (AgentEvent, EntrySurfaceGuard?) -> Unit,
+    private val onFinalizing: () -> Unit = {},
     private val persistArtifacts: (
         AgentRuntimeWire.RunRequest,
         AgentRuntimeWire.RunResult,
@@ -100,7 +103,7 @@ internal class AgentRuntimeRunExecutor(
             ChoiceAnswer.EMPTY
         },
     /** 需要用户确认的工具名集合；默认空集，保持原有「开关允许即执行」的行为。 */
-    private val confirmationTools: () -> Set<String> = { emptySet() },
+    private val confirmationTools: () -> Set<String> = { ToolRiskPolicy.confirmationTools },
 ) {
     data class Outcome(
         val result: AgentRuntimeWire.RunResult,
@@ -420,6 +423,7 @@ internal class AgentRuntimeRunExecutor(
                 } else {
                     null
                 }
+            val deviceProfile = AgentDeviceProfile.current()
             val extraSystemContext = listOfNotNull(
                 projectContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
                 scheduledRunContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
@@ -506,6 +510,7 @@ internal class AgentRuntimeRunExecutor(
                 memoryContext = memoryContext,
                 roleplayContext = roleplayContext,
                 extraSystemContext = extraSystemContext,
+                deviceProfile = deviceProfile,
                 additionalToolsProvider = { JSONArray(runTools.toString()) },
                 parentToolFilter = scheduledToolFilter,
                 forkHistoryProvider = { forkHistoryProviderRef.get().invoke() },
@@ -523,6 +528,13 @@ internal class AgentRuntimeRunExecutor(
             val runToolExecutor = AgentModelClient.ToolExecutor { call ->
                 // 合并前的 ask_choice／choose 只在历史里存在；模型照历史复读时按现用名执行。
                 if (AgentToolAliases.canonical(call.name) == AgentAskUserToolCatalog.ASK_USER) {
+                    // 旧会话可直接复读旧名，不能只依赖目录过滤来限制交互。
+                    if (scheduledRunContext != null || !Prefs.isToolEnabled(call.name)) {
+                        return@ToolExecutor AgentModelClient.ToolResult(
+                            JSONObject().put("ok", false).put("code", "TOOL_DISABLED")
+                                .put("message", "当前会话未开放 ask_user，本次未执行").toString(),
+                        )
+                    }
                     return@ToolExecutor askUser(call, session, request.runId)
                 }
                 // 卡片对模型是不可见的一层：确认与否在结果里原本没有任何痕迹，
@@ -565,8 +577,8 @@ internal class AgentRuntimeRunExecutor(
                                 )
                             }
                         }
-                        val confirmName = risk?.category ?: call.name
-                        val summary = if (risk != null) {
+                        val confirmName = risk?.category ?: confirmation.name
+                        val summary = confirmation.summary ?: if (risk != null) {
                             callArgs.optString("command")
                                 .ifBlank { callArgs.optString("path") }
                                 .ifBlank { toolArgumentFormatter.summarizeArguments(call) }
@@ -702,6 +714,7 @@ internal class AgentRuntimeRunExecutor(
                 prompt = request.prompt,
                 assistantScreenContext = request.assistantScreenContext,
                 extraSystemContext = extraSystemContext,
+                deviceProfile = deviceProfile,
                 toolFilter = scheduledToolFilter,
                 subagentsDigestProvider = {
                     SubagentSessionStore.formatCompactionDigest(appContext, browserKey)
@@ -792,6 +805,12 @@ internal class AgentRuntimeRunExecutor(
                 rewriteTargetMessageId = request.rewriteTargetMessageId,
             )
         } finally {
+            // 先标记收尾，再释放 GUI 控制权，防止释放胶囊到 session.complete 落盘之间出现灵动岛误提升空窗。
+            try {
+                onFinalizing()
+            } catch (_: Exception) {
+                // 收尾标记失败不影响后续资源释放。
+            }
             runCatching { toolsBinding?.close() }
             runCatching { toolExecutor?.close() }
             runCatching { guiRun?.close() }
@@ -1022,8 +1041,6 @@ internal class AgentRuntimeRunExecutor(
          */
         internal val InteractiveChoiceTools = setOf(AgentAskUserToolCatalog.ASK_USER)
 
-        private data class ToolConfirmationAssessment(val risk: ToolRisk?, val required: Boolean)
-
         private fun assessToolConfirmation(
             name: String,
             arguments: JSONObject,
@@ -1032,18 +1049,11 @@ internal class AgentRuntimeRunExecutor(
         ): ToolConfirmationAssessment {
             // 实际工作区与共享挂载目录补充策略默认范围；项目 cwd 本身不加入白名单。
             val riskScopes = with(executionContext) {
-                listOf(androidWorkspacePath, linuxWorkspacePath) + sharedMounts.map { it.sourcePath }
+                listOf(userWorkspacePath, linuxHostWorkspacePath, linuxWorkspacePath) + sharedMounts.map { it.sourcePath }
             }
-            val original = ToolRiskPolicy.assess(name, arguments, riskScopes)
-            val risk = if (original != null && !original.scoped) original else {
-                projectRiskArguments(name, arguments, executionContext)?.let {
-                    ToolRiskPolicy.assess(name, it, riskScopes)
-                } ?: original
+            return ToolRiskPolicy.assessConfirmation(name, arguments, riskScopes, confirmTools) { effectiveName, args ->
+                projectRiskArguments(effectiveName, args, executionContext)
             }
-            return ToolConfirmationAssessment(
-                risk,
-                (risk != null && !risk.scoped) || AgentToolRequirements.requiresConfirmation(name, confirmTools),
-            )
         }
 
         /** 上游的项目默认 cwd 可能在工作区之外；只补充判定，不修改实际工具参数。 */

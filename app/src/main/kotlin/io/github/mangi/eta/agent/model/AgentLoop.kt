@@ -63,7 +63,6 @@ internal class AgentLoop(
     data class Result(
         val content: String,
         val reasoningContent: String,
-        val sensitiveToolCallIds: Set<String>,
         val stopReason: String = SubagentActivitySnapshot.STOP_COMPLETED,
         val sources: List<CitationSource> = emptyList(),
     )
@@ -76,7 +75,6 @@ internal class AgentLoop(
     private var availableToolNames = emptySet<String>()
     private val accumulatedReasoning = StringBuilder()
     private val thinkingBlockStartMs = mutableMapOf<Pair<Int, Int>, Long>()
-    private val sensitiveToolCallIds = linkedSetOf<String>()
     private val toolBatchLock = Any()
     private var pendingToolImageMessage: AgentMessage.User? = null
     private var pendingToolResultImages = emptyMap<String, List<AgentModelClient.ModelImage>>()
@@ -89,7 +87,7 @@ internal class AgentLoop(
     private var lastBalancedMessageEnd: Int = messages.size
     private val context = AgentContextSession(
         config, messages, systemCount, operationId, provider, runController,
-        { sensitiveToolCallIds }, onEvent, onContextSnapshot, { transcript.size },
+        onEvent, onContextSnapshot, { transcript.size },
         roleplay = roleplayContext != null,
         mainToolsProvider = { precedingTools ?: tools },
         mainSessionId = sessionId,
@@ -110,7 +108,7 @@ internal class AgentLoop(
         if (safeEnd <= systemCount) return emptyList()
         val slice = messages.subList(systemCount, safeEnd)
             .filterNot { it is AgentMessage.User && it.isTransientObservation }
-        AgentConversationCodec.transcript(slice, 0, sensitiveToolCallIds)
+        AgentConversationCodec.transcript(slice, 0)
     }
 
     private fun appendMessage(message: AgentMessage) {
@@ -141,18 +139,16 @@ internal class AgentLoop(
 
     private fun publishTranscript() {
         if (publishedTranscriptSize == transcript.size) return
-        onTranscript(AgentConversationCodec.transcript(transcript, 0, sensitiveToolCallIds))
+        onTranscript(AgentConversationCodec.transcript(transcript, 0))
         publishedTranscriptSize = transcript.size
     }
 
     fun compactOnly(): Result {
         context.compact(force = true)
-        return Result("", "", emptySet())
+        return Result("", "")
     }
 
     fun reasoningSnapshot(): String = accumulatedReasoning.toString().trim()
-
-    fun sensitiveToolCallIdsSnapshot(): Set<String> = sensitiveToolCallIds.toSet()
 
     fun run(): Result {
         var round = 1
@@ -358,7 +354,6 @@ internal class AgentLoop(
                     return Result(
                         content = fallbackText,
                         reasoningContent = reasoningSnapshot(),
-                        sensitiveToolCallIds = sensitiveToolCallIds.toSet(),
                         stopReason = forcedWrapUpReason,
                         sources = mergedSources,
                     )
@@ -475,7 +470,6 @@ internal class AgentLoop(
             return Result(
                 content = content,
                 reasoningContent = reasoningSnapshot(),
-                sensitiveToolCallIds = sensitiveToolCallIds.toSet(),
                 stopReason = forcedWrapUpReason ?: SubagentActivitySnapshot.STOP_COMPLETED,
                 sources = allSources,
             )
@@ -702,9 +696,6 @@ internal class AgentLoop(
                         }
                         val elapsedMs = (monotonicNowMs() - toolStartMs).coerceAtLeast(0L)
                         synchronized(toolBatchLock) {
-                            if (result.sensitive || AgentSensitiveToolPolicy.isSensitive(toolCall.name)) {
-                                sensitiveToolCallIds += toolCall.id
-                            }
                             if (!runController.isCancelled) {
                                 turnMetrics.recordToolMs(elapsedMs)
                                 emitToolFinished(round, toolCall, result)
@@ -757,9 +748,6 @@ internal class AgentLoop(
             )
         }
         turnMetrics.recordToolMs((monotonicNowMs() - toolStartMs).coerceAtLeast(0L))
-        if (result.sensitive || AgentSensitiveToolPolicy.isSensitive(roundCall.name)) {
-            sensitiveToolCallIds += roundCall.id
-        }
 
         emitToolFinished(round, roundCall, result)
         return ToolOutcome(roundCall, result)
@@ -786,9 +774,7 @@ internal class AgentLoop(
                 .put("code", code)
                 .put("message", message)
                 .toString(),
-            sensitive = AgentSensitiveToolPolicy.isSensitive(toolCall.name),
         )
-        if (result.sensitive) sensitiveToolCallIds += toolCall.id
         emitToolFinished(round, toolCall, result)
         return ToolOutcome(toolCall, result)
     }
@@ -803,7 +789,7 @@ internal class AgentLoop(
                 round = round,
                 toolCallId = toolCall.id,
                 name = toolCall.name,
-                resultSummary = traceFormatter.summarizeResult(toolCall.name, result),
+                resultSummary = traceFormatter.summarizeResult(toolCall, result),
                 imageCount = result.images.size,
                 imageBytes = result.images.sumOf { it.bytes },
                 success = traceFormatter.isSuccessResult(result),

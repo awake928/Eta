@@ -1,13 +1,16 @@
 package io.github.mangi.eta.agent.model
 
+import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.device.RootAccessState
 import io.github.mangi.eta.agent.device.RootAccessStatus
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
+import io.github.mangi.eta.agent.model.catalog.AgentMemoryToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.skill.SkillIndexEntry
 import io.github.mangi.eta.agent.terminal.TerminalEnvironment
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -34,11 +37,9 @@ class AgentPromptBuilderTest {
         val granted = prompt(RootAccessState(RootAccessStatus.GRANTED, suPresent = true))
         assertEquals(granted, prompt(RootAccessState(RootAccessStatus.GRANTED, suPresent = true, isChecking = true)))
         assertTrue(granted.contains("Root 授权已确认"))
-        assertTrue(ungranted.first().contains("这不代表设备不支持 Root"))
-        for (contents in ungranted + granted) {
-            assertTrue(contents.contains("identity=user 是显式选择"))
-            assertTrue(contents.contains("terminal(action=check_root)"))
-        }
+        assertTrue(granted.contains("identity=user 仅用于显式选择"))
+        assertTrue(ungranted.first().contains("不代表设备不支持 Root"))
+        assertTrue(ungranted.first().contains("terminal(action=check_root)"))
     }
 
     @Test
@@ -50,38 +51,60 @@ class AgentPromptBuilderTest {
             rootAvailable = false,
             executionContext = TerminalExecutionContext(TerminalEnvironment.DEBIAN, null, "/eta/custom workspace"),
         )
-        val terminal = messages.systemContents().single { it.contains("Eta 内置文件与终端工具") }
+        val terminal = messages.systemContents().single { it.contains("<terminal_and_files>") }
         assertTrue(terminal.contains("/eta/custom workspace"))
         assertTrue(terminal.contains("debian"))
         assertTrue(terminal.contains("identity=user"))
-        assertTrue(terminal.contains("不要用 & 起后台进程"))
-        assertTrue(terminal.contains("common_tools"))
-        assertTrue(terminal.contains("profiles"))
+        assertTrue(terminal.contains("common_tools="))
+        assertTrue(terminal.contains("profiles="))
         assertTrue(terminal.contains("terminal_job"))
         assertTrue(terminal.contains("terminal_daemon"))
         assertTrue(terminal.contains("environment=\"linux\""))
-        assertTrue(terminal.contains("同一个物理文件夹"))
-        assertTrue(terminal.contains("禁止在两个环境之间重复复制"))
+        assertTrue(terminal.contains("bind mount 同一文件夹"))
+        assertTrue(terminal.contains("禁止重复复制搬运"))
         assertFalse(terminal.contains("async=true"))
         assertFalse(terminal.contains("read_async_result"))
     }
 
     @Test
-    fun currentModelIdentityFollowsConfigWithCustomOrEmptyProviderPrompt() {
+    fun currentModelIdentityAndDeviceProfileFollowConfigWithoutOverridingPersona() {
+        val profile = AgentDeviceProfile(
+            brand = "realme",
+            manufacturer = "realme",
+            model = "RMX5200",
+            androidRelease = "17",
+            sdkInt = 37,
+            socModel = "SM8850",
+        )
         for (providerPrompt in listOf("你是小满", "")) {
             val config = modelConfig(providerPrompt, terminalTools = false, browserTools = false)
-                .copy(model = "provider/model-a", modelDisplayName = "显示名称")
+                .copy(
+                    providerName = "CustomProvider",
+                    model = "provider/model-a",
+                    modelDisplayName = "显示名称",
+                )
             for (modelId in listOf(config.model, "provider/model-b")) {
                 val messages = AgentPromptBuilder.buildSystemMessages(
                     config = config.copy(model = modelId),
                     skillContext = SkillContext.EMPTY,
                     memoryContext = AgentMemoryContext.DISABLED,
-                    rootAvailable = false,
+                    rootAvailable = true,
+                    deviceProfile = profile,
                 )
 
-                val identity = messages.systemContents().single { it.contains("当前配置的模型：") }
+                val identity = messages.systemContents().single { it.contains("<identity>") }
                 assertFalse(messages.systemContents().any { it.contains("你是 Eta") })
+                assertTrue(identity.contains("开源第三方 Android 系统级 AI Agent"))
+                assertTrue(identity.contains("Mangi-11 / 蛮吉"))
+                assertTrue(identity.contains("https://github.com/Mangi-11/Eta"))
+                assertTrue(identity.contains("大模型时代真正的 AI 手机体验"))
+                assertTrue(identity.contains("ColorOS、HyperOS"))
+                assertTrue(identity.contains("小布记忆"))
+                assertTrue(identity.contains("原生电源键唤醒"))
+                assertTrue(identity.contains("后台虚拟屏"))
                 assertTrue(identity.contains("当前配置的模型：\"$modelId\""))
+                assertTrue(identity.contains("realme RMX5200 | Android 17 (API 37) | SoC SM8850 | Root 已授权"))
+                assertFalse(identity.contains(config.providerName))
                 assertFalse(identity.contains(config.modelDisplayName))
                 if (modelId != config.model) assertFalse(identity.contains(config.model))
                 if (providerPrompt.isNotBlank()) {
@@ -119,42 +142,75 @@ class AgentPromptBuilderTest {
             messages.roles(),
         )
         assertEquals("自定义系统约束", (messages[0] as AgentMessage.System).content)
-        assertTrue(messages.systemContents().any { it.contains("只有系统保护后端可用时才会请求有限重绑") })
-        assertTrue(messages.systemContents().any { it.contains("不要改用坐标或 Shell 重放") })
-        assertTrue(messages.systemContents().any { it.contains("通用 GUI 工具完成输入和点击发送") })
-        assertTrue(messages.systemContents().any { it.contains("不追加二次确认") })
-        assertTrue(messages.systemContents().any { it.contains("立即调用工具") })
-        assertTrue(messages.systemContents().any { it.contains("不要先输出计划、解释或中间进度") })
-        assertTrue(messages.systemContents().any { it.contains("不要为了展示思考而拆成多个回合") })
-        assertTrue(messages.systemContents().any { it.contains("不要例行调用 observe_screen") })
-        assertTrue(messages.systemContents().any { it.contains("读取或汇总屏幕信息") })
-        assertTrue(messages.systemContents().any { it.contains("确认最终结果") })
-        assertTrue(messages.systemContents().any { it.contains("后续操作依赖特定文本或应用出现") })
-        assertFalse(messages.systemContents().any { it.contains("点击或打开应用后优先用 wait_for_text") })
-        assertTrue(messages.systemContents().any { it.contains("只读取 UI 树，不附截图") })
-        assertTrue(messages.systemContents().any { it.contains("include_screenshot=true") })
-        assertTrue(messages.systemContents().any { it.contains("保持 include_ui_tree=true") })
-        assertTrue(messages.systemContents().any { it.contains("禁止把新截图与旧节点混用") })
-        assertTrue(messages.systemContents().any { it.contains("不要仅因截断请求截图") })
-        assertTrue(messages.systemContents().any { it.contains("主动调用当前已公开的只读工具获取证据") })
-        assertTrue(messages.systemContents().any { it.contains("工具已向你公开表示对应能力已由用户开启") })
-        // 本用例未传 memoryContext（默认 DISABLED），记忆章节按 enabled 门控，不应出现在系统提示里
-        assertFalse(messages.systemContents().any { it.contains("持久记忆已启用") })
-        assertTrue(messages.systemContents().any { it.contains("执行有界查询，不修改源数据") })
-        assertTrue(messages.systemContents().any { it.contains("合法且克制的 GitHub Flavored Markdown") })
-        assertTrue(messages.systemContents().any { it.contains("不用整句粗体冒充标题") })
-        assertTrue(messages.systemContents().any { it.contains("表格前后留空行") })
-        assertTrue((messages[2] as AgentMessage.System).content.contains("只需 command"))
-        assertTrue((messages[2] as AgentMessage.System).content.contains("同一轮最多读取一张"))
-        assertTrue((messages[2] as AgentMessage.System).content.contains("观察返回内容后再读下一张"))
-        assertTrue((messages[3] as AgentMessage.System).content.contains("可调用 subagent 派发子智能体"))
-        assertFalse(messages.systemContents().any { it.contains("网页浏览、读取") })
+        val core = (messages[1] as AgentMessage.System).content
+        assertTrue(core.contains("<identity>"))
+        assertTrue(core.contains("<principles>"))
+        assertTrue(core.contains("<phone_context>"))
+        assertTrue(core.contains("<tool_routing>"))
+        assertTrue(core.contains("<gui>"))
+        assertTrue(core.contains("<style>"))
+        assertTrue(core.contains("直接调用工具获取实际结果"))
+        assertTrue(core.contains("不要先输出计划或过程播报"))
+        assertTrue(core.contains("同一轮并行调用"))
+        assertTrue(core.contains("仅在用户明确要求时执行"))
+        assertTrue(core.contains("不要把 ok=true 当作目标已达成"))
+        assertTrue(core.contains("表示用户已开启对应能力"))
+        assertTrue(core.contains("不等于授权查阅个人记录"))
+        assertTrue(core.contains("不要主动检索、分析或汇总用户的个人数据"))
+        assertTrue(core.contains("模糊指代、情绪倾诉或个性化建议不构成查询授权"))
+        assertFalse(core.contains("主动并行调用多个相关只读工具"))
+        assertFalse(core.contains("不要看一两个结果就停止"))
+        assertFalse(messages.systemContents().any { it.contains("持久记忆已启用") || it.contains("memory_get") })
+        assertTrue(core.contains("仅在确需用户决定时用 ask_user"))
+        assertTrue(core.contains("不可逆或越界动作不要用 ask_user 确认"))
+        assertTrue(core.contains("若查到的信息与当前话题无关，不提及"))
+        assertTrue(core.contains("include_screenshot=true"))
+        assertTrue(core.contains("保持 include_ui_tree=true"))
+        assertTrue(core.contains("禁止把新截图与旧节点混用"))
+        assertTrue(core.contains("不追加二次确认"))
+        assertTrue(core.contains("不要例行调用 observe_screen 或 wait"))
+        assertTrue(core.contains("不要改用坐标或 Shell 重放"))
+        assertTrue(core.contains("自然、真诚、直接、不奉承"))
+        assertTrue(core.contains("合法克制的 GitHub Flavored Markdown"))
+        assertTrue(core.contains("不用整句粗体冒充标题"))
+        assertTrue(core.contains("前后留空行"))
+
+        val terminal = (messages[2] as AgentMessage.System).content
+        assertTrue(terminal.contains("优先用文件工具而非 Shell 拼命令"))
+        assertTrue(terminal.contains("read_image"))
+        assertTrue(terminal.contains("仅对用户当次明确指名要查的单个内容"))
+        assertTrue(terminal.contains("只读定位相关应用私有文件与数据库"))
+        assertTrue(terminal.contains("执行有界查询，不修改源数据"))
+        assertFalse(terminal.contains("专用读取工具缺失或不足时"))
+        assertTrue(terminal.contains("调用前先写一条正文，逐个列出要动的对象，路径照抄"))
+        assertTrue(terminal.contains("运行时强制弹卡确认，不要自己再问一遍"))
+        assertTrue((messages[3] as AgentMessage.System).content.contains("<subagent>"))
+        assertFalse(messages.systemContents().any { it.contains("<web_and_browser>") })
         assertEquals("旧问题", (messages[4] as AgentMessage.User).plainText())
         assertEquals("旧回答", (messages[5] as AgentMessage.Assistant).textContent)
 
         val currentParts = (messages[6] as AgentMessage.User).parts
         assertEquals("当前问题", (currentParts[0] as AgentUserContentPart.Text).text)
         assertEquals(image.reference, (currentParts[1] as AgentUserContentPart.Image).reference)
+    }
+
+    @Test
+    fun visibleToolNamesFilterOutUnavailableSectionsToAvoidGhostInstructions() {
+        val messages = AgentPromptBuilder.buildSystemMessages(
+            config = modelConfig("", terminalTools = true, browserTools = true, subagentTools = true),
+            skillContext = SkillContext.EMPTY,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = false,
+            visibleToolNames = setOf("get_current_context", "web_search", "fetch_url"),
+        )
+        val joined = messages.systemContents().joinToString("\n")
+        assertFalse(joined.contains("ask_user"))
+        assertFalse("无 GUI 工具时不应注入 <gui>", joined.contains("<gui>"))
+        assertFalse("无个人/设备读取工具时不应注入 <phone_context>", joined.contains("<phone_context>"))
+        assertFalse("无终端/文件工具时不应注入 <terminal_and_files>", joined.contains("<terminal_and_files>"))
+        assertFalse("无 subagent 工具时不应注入 <subagent>", joined.contains("<subagent>"))
+        assertTrue("有网页工具时应保留 <web_and_browser>", joined.contains("<web_and_browser>"))
+        assertFalse("无 browser_use 工具时不应提及 browser_use", joined.contains("browser_use"))
     }
 
     @Test
@@ -184,11 +240,12 @@ class AgentPromptBuilderTest {
 
         assertEquals(listOf("system", "system", "system", "system", "user"), messages.roles())
         val systemContents = messages.systemContents()
-        assertTrue(systemContents.any { it.contains("browser_use") })
-        assertFalse(systemContents.any { it.contains("只需 command") })
-        assertTrue((messages[2] as AgentMessage.System).content.contains("可调用 subagent 派发子智能体"))
-        val skillMessage = systemContents.single { it.contains("id=screen-audit") }
+        assertTrue(systemContents.any { it.contains("<web_and_browser>") && it.contains("browser_use") })
+        assertFalse(systemContents.any { it.contains("<terminal_and_files>") })
+        assertTrue((messages[2] as AgentMessage.System).content.contains("<subagent>"))
+        val skillMessage = systemContents.single { it.contains("<available_skills>") }
         assertEquals(skillMessage, (messages[3] as AgentMessage.System).content)
+        assertTrue(skillMessage.contains("id=screen-audit"))
         assertTrue(skillMessage.contains("path=/skills/screen-audit/SKILL.md"))
         assertTrue(skillMessage.contains("capabilities=scripts, assets"))
         assertTrue(skillMessage.contains("description=检查屏幕 并输出 结论"))
@@ -208,14 +265,13 @@ class AgentPromptBuilderTest {
 
         val disabled = contents(false)
         val enabled = contents(true)
-        val subagentGuidance = "可调用 subagent 派发子智能体"
-        assertFalse(disabled.any { it.contains(subagentGuidance) })
-        assertEquals(1, enabled.count { it.contains(subagentGuidance) })
-        val guidanceMessage = enabled.single { it.contains(subagentGuidance) }
+        assertFalse(disabled.any { it.contains("<subagent>") })
+        assertEquals(1, enabled.count { it.contains("<subagent>") })
+        val guidanceMessage = enabled.single { it.contains("<subagent>") }
         assertTrue(guidanceMessage.contains("readonly=true"))
         assertTrue(guidanceMessage.contains("fork=true"))
-        assertTrue(guidanceMessage.contains("resume"))
-        assertEquals(disabled, enabled.filterNot { it.contains(subagentGuidance) })
+        assertTrue(guidanceMessage.contains("统一作答"))
+        assertEquals(disabled, enabled.filterNot { it.contains("<subagent>") })
     }
 
     @Test
@@ -261,13 +317,60 @@ class AgentPromptBuilderTest {
         assertTrue(memory.contains("当前用户消息和更高优先级指令始终优先"))
         assertTrue(memory.contains("revision=${"b".repeat(64)}"))
         assertTrue(memory.contains("用户以前偏好中文"))
+        assertTrue(memory.contains("写入与不写的判据见 memory_write 工具描述"))
+        assertFalse(memory.contains("主动调用 memory_write"))
         assertEquals("现在改用英文回答", (messages.last() as AgentMessage.User).plainText())
+    }
+
+    @Test
+    fun memoryCatalogRequiresExplicitWriteRequestsAndTargetedReads() {
+        val tools = JSONArray().also { AgentMemoryToolCatalog.appendTo(it) }
+        val descriptions = (0 until tools.length()).associate { index ->
+            val function = tools.getJSONObject(index).getJSONObject("function")
+            function.getString("name") to function.getString("description")
+        }
+        val write = descriptions.getValue("memory_write")
+        assertTrue(write.contains("Write only when the user explicitly asks"))
+        assertTrue(write.contains("a fact merely being confirmed during work is not a request"))
+        assertTrue(write.contains("Never store secrets, credentials, verification codes, or one-off requests"))
+        assertTrue(descriptions.getValue("memory_get").contains("当前任务确需已保存的细节"))
+    }
+
+    @Test
+    fun privacyAndRiskBoundariesSurviveWithoutPersonalDataOrChoiceTools() {
+        val joined = AgentPromptBuilder.buildSystemMessages(
+            config = modelConfig("", terminalTools = true, browserTools = false),
+            skillContext = SkillContext.EMPTY,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = true,
+            visibleToolNames = setOf("terminal", "read_file"),
+        ).systemContents().joinToString("\n")
+        assertFalse(joined.contains("<phone_context>"))
+        assertFalse(joined.contains("ask_user"))
+        assertFalse(joined.contains("get_current_context"))
+        assertTrue(joined.contains("不要主动检索、分析或汇总用户的个人数据"))
+        assertTrue(joined.contains("不要用 cat、sqlite3、grep 或脚本读个人数据目录来绕开工具开关"))
+        assertTrue(joined.contains("路径照抄"))
+        assertTrue(joined.contains("运行时强制弹卡确认"))
+    }
+
+    @Test
+    fun deviceProfileFormatsUniversalBuildInfoAndDeduplicatesBrandPrefix() {
+        val deduped = AgentDeviceProfile(
+            brand = "Pixel",
+            manufacturer = "Google",
+            model = "Pixel 11 Pro",
+            androidRelease = "17",
+            sdkInt = 37,
+        )
+        assertEquals("Pixel 11 Pro | Android 17 (API 37)", deduped.formatSummary())
     }
 
     private fun modelConfig(
         systemPrompt: String,
         terminalTools: Boolean,
         browserTools: Boolean,
+        subagentTools: Boolean = true,
     ): AgentModelClient.ModelConfig =
         AgentModelClient.ModelConfig(
             baseUrl = "https://example.invalid/v1",
@@ -276,6 +379,7 @@ class AgentPromptBuilderTest {
             systemPrompt = systemPrompt,
             terminalTools = terminalTools,
             browserTools = browserTools,
+            subagentTools = subagentTools,
         )
 
     private fun List<AgentMessage>.roles(): List<String> = map { message ->

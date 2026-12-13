@@ -11,7 +11,7 @@ internal object AgentMemoryToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "memory_get",
-                    description = "Read persistent cross-conversation memory from MEMORY.md. Core memory and the heading index are already provided at run start, so call this only to inspect details, answer what is remembered, or refresh after a conflict. Use query for just-in-time retrieval instead of reading the whole file.",
+                    description = "读取跨会话持久记忆 MEMORY.md。仅在用户要求查阅记忆、当前任务确需已保存的细节或发生 revision 冲突时调用；参考 <memory_headings>，优先用 query 定向检索，避免整文件通读。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -22,14 +22,14 @@ internal object AgentMemoryToolCatalog {
                                     JSONObject()
                                         .put("type", "string")
                                         .put("maxLength", 500)
-                                        .put("description", "Optional case-insensitive text to search for in the full memory file."),
+                                        .put("description", "可选的全文检索词（不区分大小写）。"),
                                 )
                                 .put(
                                     "start_line",
                                     JSONObject()
                                         .put("type", "integer")
                                         .put("minimum", 1)
-                                        .put("description", "1-based first line for paged reading when query is omitted; default 1."),
+                                        .put("description", "未传 query 时的分页起始行（从 1 开始，默认 1）。"),
                                 )
                                 .put(
                                     "max_chars",
@@ -37,7 +37,7 @@ internal object AgentMemoryToolCatalog {
                                         .put("type", "integer")
                                         .put("minimum", AgentMemoryStore.MIN_READ_CHARS)
                                         .put("maximum", AgentMemoryStore.MAX_READ_CHARS)
-                                        .put("description", "Maximum returned characters; default 12000, maximum 32000."),
+                                        .put("description", "最多返回字符数，默认 12000，上限 32000。"),
                                 ),
                         ),
                 ),
@@ -64,7 +64,7 @@ internal object AgentMemoryToolCatalog {
                                                 .put("append")
                                                 .put("clear"),
                                         )
-                                        .put("description", "replace_range edits inclusive 1-based lines; append adds a distinct section; clear removes all memory."),
+                                        .put("description", "replace_range 替换起止行（含两端，1 起始）；append 追加独立章节；clear 清空全部记忆。"),
                                 )
                                 .put(
                                     "revision",
@@ -72,28 +72,28 @@ internal object AgentMemoryToolCatalog {
                                         .put("type", "string")
                                         .put("minLength", 64)
                                         .put("maxLength", 64)
-                                        .put("description", "Exact SHA-256 revision from the most recent memory_write or memory_get result, or the session memory snapshot."),
+                                        .put("description", "最近一次 memory_write/memory_get 或会话快照返回的 64 位 SHA-256 revision。"),
                                 )
                                 .put(
                                     "start_line",
                                     JSONObject()
                                         .put("type", "integer")
                                         .put("minimum", 1)
-                                        .put("description", "Required for replace_range; inclusive 1-based first line."),
+                                        .put("description", "replace_range 必填，起始行号（从 1 开始，含）。"),
                                 )
                                 .put(
                                     "end_line",
                                     JSONObject()
                                         .put("type", "integer")
                                         .put("minimum", 1)
-                                        .put("description", "Required for replace_range; inclusive 1-based last line."),
+                                        .put("description", "replace_range 必填，结束行号（从 1 开始，含）。"),
                                 )
                                 .put(
                                     "content",
                                     JSONObject()
                                         .put("type", "string")
                                         .put("maxLength", AgentMemoryStore.MAX_WRITE_CONTENT_CHARS)
-                                        .put("description", "Replacement or appended Markdown, at most 3500 characters. Empty content deletes a replace_range."),
+                                        .put("description", "替换或追加的 Markdown 正文，最多 3500 字；replace_range 传空字符串表示删除对应行段。"),
                                 ),
                         )
                         .put("required", JSONArray().put("mode").put("revision")),

@@ -17,8 +17,11 @@ internal class BackgroundTerminalJobs(
     private val releaseLease: () -> Unit = {},
     private val onCompleted: (DetachedTask) -> Unit = {},
     private val completionNotificationsEnabled: () -> Boolean = { true },
-    /** 任务快照落盘位置：UI 进程读它渲染后台状态条，job 本身活在 Runtime 进程里。 */
+    /** 任务条快照的文件副本；同进程 UI 直接订阅 BackgroundTaskState。 */
     private val stateFile: java.io.File? = null,
+    /** 可观测的运行中任务变化时回调，用于前台通知展示；只在任务集合变化时触发。 */
+    private val onActiveChanged: (List<DetachedTask>) -> Unit = {},
+    private val rootAvailable: () -> Boolean = { TerminalRuntime.rootAvailable },
 ) : AutoCloseable {
     private val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "eta-background-commands").apply { isDaemon = true }
@@ -28,6 +31,7 @@ internal class BackgroundTerminalJobs(
     private var monitor: ScheduledFuture<*>? = null
     private var leased = false
     private var closed = false
+    private var publishedActiveIds: List<String> = emptyList()
 
     @Synchronized
     fun start(
@@ -99,18 +103,22 @@ internal class BackgroundTerminalJobs(
     fun resume() {
         if (closed) return
         refresh()
-        if (supervisor.list().any { it.task.commandTask && it.task.completedAt == null } && lease()) monitor()
+        if (publishedActiveIds.isNotEmpty() && lease()) monitor()
     }
 
     @Synchronized
     private fun refresh() {
         if (closed) return
         try {
-            var tasks = supervisor.list().filter { it.task.commandTask }
+            var entries = supervisor.list()
+            var tasks = entries.filter { it.task.commandTask }
             val now = System.currentTimeMillis()
             val expired = tasks.filter { it.running && it.task.timeoutMs > 0 && now - it.task.startedAt >= it.task.timeoutMs }
             expired.forEach { supervisor.stopCommand(it.task.id, "timed_out") }
-            if (expired.isNotEmpty()) tasks = supervisor.list().filter { it.task.commandTask }
+            if (expired.isNotEmpty()) {
+                entries = supervisor.list()
+                tasks = entries.filter { it.task.commandTask }
+            }
             tasks.filter { it.task.completedAt != null && !it.task.completionNotified }.forEach { status ->
                 try {
                     onCompleted(status.task)
@@ -120,32 +128,29 @@ internal class BackgroundTerminalJobs(
                 }
             }
             waitLock.withLock { changed.signalAll() }
-            if (tasks.none { it.running }) {
+            // Root 不可用时 root 任务既无法探活也无法停止，只能保守地视为运行中；
+            // 不为它们持有前台通知，否则用户会得到一条无法消除的通知。Root 恢复后由下次 resume 重新认领。
+            val active = tasks.filter { it.running && (it.task.identity != "root" || rootAvailable()) }.map { it.task }
+            publishActive(active)
+            if (active.isEmpty()) {
                 monitor?.cancel(false)
                 monitor = null
                 release()
             }
+            // 复用本轮探活结果；任务条还包括 daemon 和暂不可探活的 Root 任务。
+            publishState(entries)
         } catch (failure: Exception) {
             logger.warn("Background command refresh failed: type=${failure.javaClass.simpleName}")
         }
-        publishState()
     }
 
-    /**
-     * 把当前任务快照写给 UI 进程读。
-     *
-     * UI 跑在主进程，拿不到这里的 supervisor，只能通过这个文件知道有什么在跑。
-     * 每秒覆盖一次，进程被系统杀掉时文件会停在最后一次快照，UI 读到 running 但进程已消失
-     * 由 interface 侧按 updated_at 判断是否过期。
-     */
     /** UI 同进程订阅快照；daemon 这类不走 monitor 的状态变化后，主动刷一次。 */
     @Synchronized
     fun publishSnapshotNow() {
-        if (!closed) publishState()
+        if (!closed) publishState(supervisor.list())
     }
 
-    private fun publishState() {
-        val entries = supervisor.list()
+    private fun publishState(entries: List<DetachedTaskStatus>) {
         val tasks = JSONArray()
         entries.forEach { entry ->
             val task = entry.task
@@ -154,20 +159,27 @@ internal class BackgroundTerminalJobs(
                     .put("id", task.id)
                     .put("label", task.description)
                     .put("kind", if (task.commandTask) "job" else "service")
-                    .put("running", task.completedAt == null)
+                    .put("running", entry.running)
                     .put("started_at", task.startedAt),
             )
         }
         val json = JSONObject()
             .put("updated_at", System.currentTimeMillis())
             .put("tasks", tasks)
-        // 同进程 UI 直接订阅这块内存，即时刷新；不再依赖文件 + inotify。
-        BackgroundTaskState.publish(json.toString())
+            .toString()
+        BackgroundTaskState.publish(json)
         val file = stateFile ?: return
         runCatching {
             file.parentFile?.mkdirs()
-            file.writeText(json.toString())
+            file.writeText(json)
         }
+    }
+
+    private fun publishActive(tasks: List<DetachedTask>) {
+        val ids = tasks.map { it.id }
+        if (ids == publishedActiveIds) return
+        publishedActiveIds = ids
+        onActiveChanged(tasks)
     }
 
     private fun monitor() {
@@ -199,6 +211,7 @@ internal class BackgroundTerminalJobs(
         monitor?.cancel(false)
         monitor = null
         executor.shutdownNow()
+        publishActive(emptyList())
         release()
         waitLock.withLock { changed.signalAll() }
     }

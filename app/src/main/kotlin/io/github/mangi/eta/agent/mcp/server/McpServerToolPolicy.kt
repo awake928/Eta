@@ -4,7 +4,7 @@ import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
-import io.github.mangi.eta.agent.tool.AgentToolRequirements
+import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
 import io.github.mangi.eta.agent.tool.ToolRiskPolicy
 import org.json.JSONObject
 
@@ -31,12 +31,8 @@ internal enum class McpExposureTier(val wireValue: String, val defaultEnabled: B
  * 一律不对外：新增工具必须在这里显式归类后才会出现在 Eta MCP 服务中。
  */
 internal object McpServerToolPolicy {
-    // 与 fork 的 AgentRuntimeService.confirmationToolNames 一致；当前没有持久化的逐工具确认设置。
-    private val forkConfirmationTools = setOf("app_state_control")
-
     fun requiresPerCallConfirmation(toolName: String, arguments: JSONObject, riskScopes: List<String>): Boolean =
-        AgentToolRequirements.requiresConfirmation(toolName, forkConfirmationTools) ||
-            ToolRiskPolicy.assess(toolName, arguments, riskScopes)?.scoped == false
+        ToolRiskPolicy.assessConfirmation(toolName, arguments, riskScopes).required
 
     private val tiers: Map<String, McpExposureTier> = buildMap {
         fun assign(tier: McpExposureTier, names: Iterable<String>) = names.forEach { name ->
@@ -97,7 +93,29 @@ internal object McpServerToolPolicy {
         )
     }
 
-    val classifiedToolNames: Set<String> get() = tiers.keys
+    val classifiedToolNames: Set<String>
+        get() = tiers.keys + AgentConsolidatedTools.specs
+            .filter { spec -> spec.members.all { it.legacyName in tiers } }
+            .map { it.name }
 
-    fun tierOf(toolName: String): McpExposureTier? = tiers[toolName]
+    fun tierOf(toolName: String): McpExposureTier? {
+        tiers[toolName]?.let { return it }
+        val spec = AgentConsolidatedTools.find(toolName) ?: return null
+        return spec.members.mapNotNull { tiers[it.legacyName] }.distinct().singleOrNull()
+    }
+
+    fun tiersOf(toolName: String): Set<McpExposureTier> {
+        tiers[toolName]?.let { return setOf(it) }
+        val spec = AgentConsolidatedTools.find(toolName) ?: return emptySet()
+        return spec.members.mapNotNullTo(linkedSetOf()) { tiers[it.legacyName] }
+    }
+
+    fun tierOf(toolName: String, arguments: JSONObject): McpExposureTier? {
+        val resolved = AgentConsolidatedTools.resolve(toolName, arguments)
+        return if (resolved is AgentConsolidatedTools.Resolution.Matched) {
+            tiers[resolved.legacyName]
+        } else {
+            null
+        }
+    }
 }

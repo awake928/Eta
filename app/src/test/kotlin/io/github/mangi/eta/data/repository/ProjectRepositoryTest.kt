@@ -1,5 +1,6 @@
 package io.github.mangi.eta.data.repository
 
+import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.model.ProjectWorkingDirKind
@@ -35,18 +36,18 @@ class ProjectRepositoryTest {
         EtaDatabase.closeForTests()
         context.deleteDatabase("eta.db")
         TerminalRuntime.initialize(context)
-        workspace = ProjectRepository.workspaceHostRoot(context)
+        workspace = File(TerminalExecutionContext.capture(context).linuxHostWorkspacePath)
     }
 
     @Test
     fun createsNestedDirectoryBeforeSavingAndAcceptsAnExistingDirectory() = runBlocking {
         val project = ProjectRepository.create(
             context, "示例", workingDirKind = ProjectWorkingDirKind.WORKSPACE,
-            workingDirPath = "demo/nested", createWorkspaceDirIfMissing = true,
+            workingDirPath = "demo/nested", createDirIfMissing = true,
         )
         assertTrue(workspace.resolve("demo/nested").isDirectory)
         assertEquals(project, ProjectRepository.get(context, project.id))
-        val updated = ProjectRepository.update(context, project.copy(name = "新名称"), createWorkspaceDirIfMissing = true)
+        val updated = ProjectRepository.update(context, project.copy(name = "新名称"), createDirIfMissing = true)
         assertEquals(updated, ProjectRepository.get(context, project.id))
     }
 
@@ -57,7 +58,7 @@ class ProjectRepositoryTest {
             runBlocking {
                 ProjectRepository.create(
                     context, "示例", workingDirKind = ProjectWorkingDirKind.WORKSPACE,
-                    workingDirPath = "not-a-directory", createWorkspaceDirIfMissing = true,
+                    workingDirPath = "not-a-directory", createDirIfMissing = true,
                 )
             }
         }
@@ -76,7 +77,7 @@ class ProjectRepositoryTest {
                         name = "新名称", workingDirKind = ProjectWorkingDirKind.WORKSPACE,
                         workingDirPath = "not-a-directory/nested",
                     ),
-                    createWorkspaceDirIfMissing = true,
+                    createDirIfMissing = true,
                 )
             }
         }
@@ -91,10 +92,56 @@ class ProjectRepositoryTest {
             runBlocking {
                 ProjectRepository.create(
                     context, "示例", workingDirKind = ProjectWorkingDirKind.WORKSPACE,
-                    workingDirPath = "link", createWorkspaceDirIfMissing = true,
+                    workingDirPath = "link", createDirIfMissing = true,
                 )
             }
         }
+        assertTrue(runBlocking { ProjectRepository.list(context) }.isEmpty())
+    }
+
+    @Test
+    fun linuxProjectsUseTheSamePhysicalWorkspaceAndCannotCreateThroughOutsideLinks() {
+        val original = runBlocking {
+            ProjectRepository.create(
+                context, "Linux", workingDirKind = ProjectWorkingDirKind.LINUX,
+                workingDirPath = "/workspace/demo/./nested", createDirIfMissing = true,
+            )
+        }
+        assertTrue(workspace.resolve("demo/nested").isDirectory)
+        assertEquals("/workspace/demo/nested", original.workingDirPath)
+        val outside = temporaryFolder.newFolder("outside")
+        Files.createSymbolicLink(workspace.resolve("demo/link").toPath(), outside.toPath())
+        assertThrows(IOException::class.java) {
+            runBlocking {
+                ProjectRepository.update(
+                    context, original.copy(workingDirPath = "/workspace/demo/link/new/child"),
+                    createDirIfMissing = true,
+                )
+            }
+        }
+        assertFalse(outside.resolve("new").exists())
+        assertEquals(original, runBlocking { ProjectRepository.get(context, original.id) })
+    }
+
+    @Test
+    fun linuxDirectoryCreationRejectsTraversalAndUnknownMountsBeforeSaving() {
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                ProjectRepository.create(
+                    context, "Linux", workingDirKind = ProjectWorkingDirKind.LINUX,
+                    workingDirPath = "/workspace/../other", createDirIfMissing = true,
+                )
+            }
+        }
+        assertThrows(IOException::class.java) {
+            runBlocking {
+                ProjectRepository.create(
+                    context, "Linux", workingDirKind = ProjectWorkingDirKind.LINUX,
+                    workingDirPath = "/workspace/mounts/not-configured/new", createDirIfMissing = true,
+                )
+            }
+        }
+        assertFalse(workspace.resolve("mounts/not-configured").exists())
         assertTrue(runBlocking { ProjectRepository.list(context) }.isEmpty())
     }
 

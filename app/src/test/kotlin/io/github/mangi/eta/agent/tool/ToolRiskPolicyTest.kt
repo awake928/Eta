@@ -28,6 +28,30 @@ class ToolRiskPolicyTest {
         )
 
     @Test
+    fun consolidatedAppStateAndLegacyActionShareOneConfirmationDecision() {
+        val args = JSONObject().put("action", "app_state").put("app_action", "freeze").put("package_name", "example.app")
+        val consolidated = ToolRiskPolicy.assessConfirmation("device_control", args)
+        val legacy = ToolRiskPolicy.assessConfirmation(
+            "app_state_control", JSONObject().put("action", "freeze").put("package_name", "example.app"),
+        )
+        assertTrue(consolidated.required)
+        assertEquals(legacy, consolidated)
+        assertEquals("冻结 · example.app", consolidated.summary)
+        assertEquals("app_state", args.getString("action"))
+        assertFalse(ToolRiskPolicy.assessConfirmation("device_control", JSONObject().put("action", "volume")).required)
+        assertTrue(ToolRiskPolicy.assessConfirmation("set_volume", JSONObject(), confirmTools = setOf("device_control")).required)
+    }
+
+    @Test
+    fun confirmationCombinesPerToolAndProjectedRiskWithoutLosingTheTarget() {
+        val assessment = ToolRiskPolicy.assessConfirmation(
+            "write_file", JSONObject().put("path", "config"), confirmTools = setOf("write_file"),
+        ) { _, _ -> JSONObject().put("path", "/etc/config") }
+        assertTrue(assessment.required)
+        assertEquals(listOf("/etc/config"), assessment.risk?.targets)
+    }
+
+    @Test
     fun `工作区内的目录删除算日常动作`() {
         val risk = command("terminal", "rm -rf /workspace/build")
         assertEquals("删除文件", requireNotNull(risk).category)

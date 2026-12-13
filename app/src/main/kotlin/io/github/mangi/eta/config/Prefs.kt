@@ -7,6 +7,7 @@ import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
+import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
 import io.github.mangi.eta.agent.tool.AgentToolAliases
 import io.github.mangi.eta.data.model.ReasoningEffort
 import org.json.JSONArray
@@ -268,19 +269,20 @@ internal object Prefs {
         if (updateRemote) runCatching { remoteEditor.commit() }
     }
 
-    /** 将运行时工具名映射为工具列表中的主开关标识，确保同一能力的不同动作变体受同一开关约束。 */
-    fun canonicalToolSwitchId(toolName: String): String = when (toolName) {
+    /** 旧名先还原为具体动作，不能提前折叠到领域开关，否则部分关闭会误伤同组其他动作。 */
+    private fun canonicalToolAction(toolName: String): String = when (toolName) {
         "tap" -> "tap_area"
         "long_press_element" -> "long_press"
         "scroll_element" -> "scroll"
         "input_text", "replace_text", "clear_text", "paste_text" -> "type_text"
         "wait", "wait_for_package" -> "wait_for_text"
         "browser_read", "browser_interact", "browser_screenshot" -> "browser_use"
-        "search_coloros_notes" -> "search_notes"
-        "search_coloros_memories" -> "search_system_memories"
-        // 合并前的两个交互工具：旧开关必须落到 ask_user 上，否则关掉过的人会莫名被重新打开。
-        "ask_choice", "choose" -> AgentToolAliases.canonical("ask_user")
-        else -> PersonalSearchTools.canonical(toolName)
+        else -> PersonalSearchTools.canonical(AgentToolAliases.canonical(toolName))
+    }
+
+    fun canonicalToolSwitchId(toolName: String): String {
+        val action = canonicalToolAction(toolName)
+        return AgentConsolidatedTools.parentOf(action)?.name ?: action
     }
 
     fun disabledTools(preferences: SharedPreferences? = localAgent ?: remote): Set<String> {
@@ -301,16 +303,37 @@ internal object Prefs {
 
     fun isToolEnabledInSet(toolName: String, disabled: Set<String>): Boolean {
         if (disabled.isEmpty()) return true
-        val canonical = canonicalToolSwitchId(toolName)
-        if (toolName in disabled || canonical in disabled) return false
-        // 合并或改名前的名字还留在旧设置里时同样算关闭，不能让一次合并把开关悄悄打开。
-        return AgentToolAliases.namesOf(canonical).none { it in disabled }
+        fun disabledAction(action: String): Boolean = action in disabled ||
+            AgentToolAliases.namesOf(action).any { it in disabled } ||
+            PersonalSearchTools.aliases.any { (alias, target) -> target == action && alias in disabled }
+
+        val action = canonicalToolAction(toolName)
+        val parent = AgentConsolidatedTools.parentOf(action)?.name ?: action
+        if (toolName in disabled || parent in disabled || disabledAction(action)) return false
+        val children = AgentConsolidatedTools.legacyToolNamesFor(action)
+        return children.isEmpty() || !children.all(::disabledAction)
     }
 
     fun isToolEnabled(
         toolName: String,
         preferences: SharedPreferences? = localAgent ?: remote,
     ): Boolean = isToolEnabledInSet(toolName, disabledTools(preferences))
+
+    fun applyToolToggle(
+        current: Set<String>,
+        toolNames: Collection<String>,
+        enabled: Boolean,
+    ): Set<String> = current.toMutableSet().apply {
+        toolNames.forEach { rawName ->
+            val canonical = canonicalToolSwitchId(rawName)
+            if (enabled) {
+                // 显式重新开启主开关时，清除同能力的旧动作和历史别名。
+                removeAll { canonicalToolSwitchId(it) == canonical }
+            } else {
+                add(canonical)
+            }
+        }
+    }
 
     fun setToolEnabled(
         toolName: String,
@@ -324,17 +347,7 @@ internal object Prefs {
         service: XposedService? = null,
     ): Boolean {
         val local = localAgent ?: return false
-        val updated = disabledTools(local).toMutableSet()
-        toolNames.forEach { rawName ->
-            val canonical = canonicalToolSwitchId(rawName)
-            if (enabled) {
-                updated -= rawName
-                updated -= canonical
-                updated -= AgentToolAliases.namesOf(canonical)
-            } else {
-                updated += canonical
-            }
-        }
+        val updated = applyToolToggle(disabledTools(local), toolNames, enabled)
         val encoded = JSONArray(updated.sorted()).toString()
         val editor = local.edit().putString(Keys.AGENT_DISABLED_TOOLS_JSON, encoded)
         LEGACY_TOOL_GROUP_KEYS.forEach { key ->

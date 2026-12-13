@@ -266,6 +266,41 @@ internal object ToolRiskPolicy {
         "重启设备" to "重启",
     )
 
+    /** 主会话、子会话和外部 MCP 共用，防止合并工具或改名绕过逐次确认。 */
+    val confirmationTools: Set<String> = setOf("app_state_control")
+
+    fun assessConfirmation(
+        tool: String,
+        arguments: JSONObject,
+        extraScopes: List<String> = emptyList(),
+        confirmTools: Set<String> = confirmationTools,
+        projectArguments: ((String, JSONObject) -> JSONObject?)? = null,
+    ): ToolConfirmationAssessment {
+        val resolved = AgentConsolidatedTools.resolve(AgentToolAliases.canonical(tool), arguments)
+        // 非法判别器由执行器返回 INVALID_ARGUMENT，不对不存在的动作弹卡。
+        if (resolved !is AgentConsolidatedTools.Resolution.Matched) {
+            return ToolConfirmationAssessment(tool, null, false)
+        }
+        val name = resolved.legacyName
+        val args = resolved.legacyArgs
+        val original = assess(name, args, extraScopes)
+        val risk = if (original?.scoped == false) original else {
+            projectArguments?.invoke(name, args)?.let { assess(name, it, extraScopes) } ?: original
+        }
+        val required = risk?.scoped == false || AgentToolRequirements.requiresConfirmation(name, confirmTools) ||
+            AgentConsolidatedTools.parentOf(name)?.name in confirmTools
+        val summary = if (required && name == "app_state_control") {
+            val action = when (args.optString("action").lowercase()) {
+                "force_stop" -> "强行停止"
+                "freeze" -> "冻结"
+                "unfreeze" -> "解冻"
+                else -> "管理应用状态"
+            }
+            "$action · ${args.optString("package_name")}".take(160)
+        } else null
+        return ToolConfirmationAssessment(name, risk, required, summary)
+    }
+
     /**
      * 判定一次调用。
      *

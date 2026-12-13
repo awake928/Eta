@@ -50,7 +50,7 @@ internal class McpExternalSession(
     )
 
     fun riskScopes(): List<String> = with(tools.terminalExecutionContext) {
-        listOf(androidWorkspacePath, linuxWorkspacePath) + sharedMounts.map { it.sourcePath }
+        listOf(userWorkspacePath, linuxHostWorkspacePath, linuxWorkspacePath) + sharedMounts.map { it.sourcePath }
     }
 
     fun execute(name: String, arguments: JSONObject): AgentModelClient.ToolResult = lock.withLock {

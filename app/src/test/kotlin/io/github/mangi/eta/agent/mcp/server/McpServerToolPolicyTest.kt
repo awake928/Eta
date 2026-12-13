@@ -20,7 +20,7 @@ class McpServerToolPolicyTest {
     @Test
     fun everyLocalToolIsClassifiedOrExplicitlyExcluded() {
         val excluded = setOf(
-            "memory_get", "memory_write", "character_memory_get", "character_memory_write",
+            "ask_user", "memory_get", "memory_write", "character_memory_get", "character_memory_write",
             "skills_list", "skills_read", "skills_read_resource", "skills_list_curated",
             "skills_inspect_github", "skills_install_from_github", "generate_image",
         )
@@ -56,6 +56,50 @@ class McpServerToolPolicyTest {
             assertEquals(calls.map { it.first }, fixture.records.map { it.toolName })
             assertTrue(fixture.records.all { !it.ok && it.code == "CONFIRMATION_UNAVAILABLE" })
         }
+    }
+
+    @Test
+    fun consolidatedAppStateCannotUseTierApprovalOrMcpOptOut() {
+        for (confirmSensitive in listOf(true, false)) {
+            val fixture = BridgeFixture(enabledSettings(confirmSensitive))
+            val args = JSONObject().put("action", "app_state").put("app_action", "freeze").put("package_name", "example.app")
+            val result = requireNotNull(fixture.bridge.callTool("device_control", args, "test"))
+            assertTrue(result.getBoolean("isError"))
+            assertEquals("CONFIRMATION_UNAVAILABLE", fixture.records.single().code)
+            assertEquals("device_control(app_state)", fixture.records.single().toolName)
+            assertEquals(0, fixture.tierConfirmations)
+            assertEquals(0, fixture.executions)
+        }
+    }
+
+    @Test
+    fun consolidatedTierAndCapabilityFiltersApplyToBothSchemaAndInvocation() {
+        val fixture = BridgeFixture(enabledSettings().copy(tiers = setOf(McpExposureTier.DEVICE_CONTROL)))
+        val tools = fixture.bridge.tools()
+        assertEquals(1, tools.length())
+        val props = tools.getJSONObject(0).getJSONObject("inputSchema").getJSONObject("properties")
+        assertEquals("[\"volume\"]", props.getJSONObject("action").getJSONArray("enum").toString())
+        assertFalse(props.has("app_action"))
+        fun call(action: String) = requireNotNull(
+            fixture.bridge.callTool("device_control", JSONObject().put("action", action), "test"),
+        ).getBoolean("isError")
+        assertTrue(call("app_state")) // 分级关闭
+        assertTrue(call("media")) // 同级，但本机未开放
+        assertTrue(call("unknown"))
+        assertFalse(call("volume"))
+        assertEquals(listOf("TOOL_NOT_AVAILABLE", "TOOL_NOT_AVAILABLE", "INVALID_ARGUMENT", null), fixture.records.map { it.code })
+        assertEquals(1, fixture.executions)
+        assertEquals(0, fixture.tierConfirmations)
+    }
+
+    @Test
+    fun ordinaryConsolidatedSettingUsesOnlyTierConfirmation() {
+        val fixture = BridgeFixture(enabledSettings())
+        val args = JSONObject().put("action", "setting")
+        assertFalse(requireNotNull(fixture.bridge.callTool("device_control", args, "test")).getBoolean("isError"))
+        assertEquals(1, fixture.tierConfirmations)
+        assertEquals(1, fixture.executions)
+        assertEquals("device_control(setting)", fixture.records.single().toolName)
     }
 
     @Test
@@ -116,7 +160,11 @@ class McpServerToolPolicyTest {
             availableTools = {
                 listOf("get_current_context", "app_state_control", "write_file", "get_setting").map {
                     JSONObject().put("name", it)
-                }
+                } + JSONObject(
+                    """{"name":"device_control","parameters":{"type":"object","properties":{
+                        "action":{"enum":["volume","app_state","setting"]},"app_action":{},"percent":{}
+                    }}}""",
+                )
             },
         )
     }

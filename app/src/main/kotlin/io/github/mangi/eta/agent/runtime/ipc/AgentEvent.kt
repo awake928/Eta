@@ -82,6 +82,8 @@ internal sealed interface AgentEvent {
         val reasonCode: String = "",
         val usage: AgentTokenUsage? = null,
         val archiveId: String = "",
+        val summaryText: String = "",
+        val coveredUserTurns: Int = 0,
     ) : AgentEvent {
         val displayMessage: String get() = when (phase) {
             PHASE_STARTED -> RUNNING_DETAIL
@@ -97,6 +99,7 @@ internal sealed interface AgentEvent {
             append(", after=").append(tokensAfter)
             append(", code=").append(reasonCode.toSafeLogToken())
             if (archiveId.isNotBlank()) append(", archive_id=").append(archiveId.toSafeLogToken())
+            if (coveredUserTurns > 0) append(", covered=").append(coveredUserTurns)
             usage?.let { u ->
                 append(", in=").append(u.inputTokens)
                 append(", cache=").append(u.cachedTokens)

@@ -29,3 +29,11 @@ internal enum class ToolConfirmationDecision {
 internal class ToolConfirmationUnansweredException(
     val category: String,
 ) : RuntimeException("Tool confirmation unanswered: $category")
+
+/** 风险规则和逐工具确认只产生一个决定；领域工具以真实子动作向用户说明。 */
+internal data class ToolConfirmationAssessment(
+    val name: String,
+    val risk: ToolRisk?,
+    val required: Boolean,
+    val summary: String? = null,
+)
