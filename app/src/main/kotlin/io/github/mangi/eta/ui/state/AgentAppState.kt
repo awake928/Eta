@@ -2633,6 +2633,7 @@ internal class AgentAppState(
                     toolName = event.name,
                     summary = event.summary,
                     notice = event.notice,
+                    riskPreview = event.riskPreview,
                     actionLabel = ToolRiskPolicy.actionLabel(event.name).orEmpty(),
                 )
             }

@@ -1,0 +1,22 @@
+<resources>
+    <string name="risk_delete_targets">将尝试删除以下 %1$d 个路径</string>
+    <string name="risk_source">原位置</string>
+    <string name="risk_destination">目标位置</string>
+    <string name="risk_delete">删除可能不经过回收站，文件或目录中的内容可能无法恢复。</string>
+    <string name="risk_truncate">缩短文件会丢失被截掉的内容。</string>
+    <string name="risk_write">写入可能覆盖已有内容，原文件可能无法恢复。</string>
+    <string name="risk_move">原位置的文件可能被移走，目标位置的同名文件可能被覆盖。</string>
+    <string name="risk_uninstall">卸载可能同时移除应用保存在本机的数据。</string>
+    <string name="risk_clear">清除后应用将重置，登录状态、设置和本地数据可能丢失。</string>
+    <string name="risk_permissions">更改权限或停用应用可能导致部分功能不可用。</string>
+    <string name="risk_disk">写入可能覆盖原始数据，导致文件丢失或设备无法启动。</string>
+    <string name="risk_format">格式化会清除目标分区上的数据。</string>
+    <string name="risk_reboot">重启会中断正在运行的任务，未保存的内容可能丢失。</string>
+    <string name="risk_stop">结束 Eta 会中断当前任务，未保存的进度可能丢失。</string>
+    <string name="risk_system">系统行为可能改变，部分功能或连接可能中断。</string>
+    <string name="risk_other">操作可能无法撤销，请核对后再确认。</string>
+    <string name="risk_unknown">无法确定全部影响范围，请核对原始命令；不确定时请取消。</string>
+    <string name="risk_truncated">命令过长，仅显示开头，无法核对全部影响范围。建议取消并拆分操作。</string>
+    <string name="risk_show_command">查看原始命令</string>
+    <string name="risk_hide_command">收起命令</string>
+</resources>

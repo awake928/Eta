@@ -897,7 +897,7 @@ internal fun AgentConversationMessages(
                     }
                 }
                 pendingToolConfirmation?.let { pending ->
-                    item(key = "tool_confirm_inline_card") {
+                    item(key = "tool_confirm_inline_card:${pending.runId}:${pending.toolCallId}") {
                         // 按钮写具体动作（删除／卸载／重启），兜底才是通用文案；
                         // 只有策略表判出的危险动作才用红色，用户自己标记需确认的工具用蓝色。
                         val fallbackLabel = stringResource(R.string.ui_misc_tool_confirm_allow)
@@ -909,6 +909,7 @@ internal fun AgentConversationMessages(
                             destructive = dangerous,
                             subtitle = pending.summary,
                             notice = pending.notice,
+                            riskPreview = pending.riskPreview,
                             onConfirm = { onResolveToolConfirmation("approved") },
                             onCancel = { onResolveToolConfirmation("denied") },
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

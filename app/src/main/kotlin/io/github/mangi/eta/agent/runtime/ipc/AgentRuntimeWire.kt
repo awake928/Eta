@@ -27,6 +27,7 @@ import kotlinx.serialization.json.Json
 import io.github.mangi.eta.agent.model.format.CitationFormatter
 import io.github.mangi.eta.agent.model.format.CitationSource
 import io.github.mangi.eta.agent.tool.ChoiceOption
+import io.github.mangi.eta.agent.tool.ToolRiskPreview
 import io.github.mangi.eta.agent.runtime.AgentRuntimeService
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
@@ -825,6 +826,11 @@ internal object AgentRuntimeWire {
                 putString("name", event.name)
                 putString("summary", event.summary)
                 putString("notice", event.notice)
+                event.riskPreview?.let { preview ->
+                    putStringArrayList("risk_targets", ArrayList(preview.targets))
+                    putString("risk_command", preview.command)
+                    putBoolean("risk_truncated", preview.truncated)
+                }
                 putLong("timeout_ms", event.timeoutMs)
             }
 
@@ -1065,6 +1071,14 @@ internal object AgentRuntimeWire {
             summary = bundle.getString("summary").orEmpty(),
             timeoutMs = bundle.getLong("timeout_ms"),
             notice = bundle.getString("notice").orEmpty(),
+            riskPreview = bundle.getStringArrayList("risk_targets")?.let { targets ->
+                ToolRiskPreview(
+                    category = bundle.getString("name").orEmpty(),
+                    targets = targets,
+                    command = bundle.getString("risk_command").orEmpty(),
+                    truncated = bundle.getBoolean("risk_truncated"),
+                )
+            },
         )
 
         "tool_confirmation_resolved" -> AgentEvent.ToolConfirmationResolved(

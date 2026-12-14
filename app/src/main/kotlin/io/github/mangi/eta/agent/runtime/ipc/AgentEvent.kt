@@ -5,6 +5,7 @@ import io.github.mangi.eta.agent.model.format.CitationSource
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
 import io.github.mangi.eta.agent.tool.ChoiceOption
+import io.github.mangi.eta.agent.tool.ToolRiskPreview
 
 internal sealed interface AgentEvent {
     fun toLogLine(): String
@@ -28,6 +29,7 @@ internal sealed interface AgentEvent {
         val timeoutMs: Long,
         /** 卡片上的补充提示，例如正文没有列出影响范围；为空表示正文已经说清。 */
         val notice: String = "",
+        val riskPreview: ToolRiskPreview? = null,
     ) : AgentEvent {
         override fun toLogLine(): String =
             "tool_confirmation_requested round=$round, name=${name.toSafeLogToken()}, " +

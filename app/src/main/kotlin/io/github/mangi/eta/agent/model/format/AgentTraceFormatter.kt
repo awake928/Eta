@@ -163,15 +163,16 @@ internal class AgentTraceFormatter {
                     .optString("command")
                     .trim()
                     .takeIf { it.isNotBlank() && it.length <= MAX_DISPLAY_COMMAND_CHARS }
-                    ?.redactDisplaySecrets()
+                    ?.let(::redactDisplaySecrets)
             }.getOrNull()
         } else {
             null
         }
 
-    private fun String.redactDisplaySecrets(): String {
+    /** 轨迹和审批详情共用展示脱敏，不改变工具实际收到的命令。 */
+    fun redactDisplaySecrets(command: String): String {
         val redacted = AppStrings.get(R.string.trace_redacted, "<已隐藏>")
-        return replace(SENSITIVE_ASSIGNMENT) { match ->
+        return command.replace(SENSITIVE_ASSIGNMENT) { match ->
             "${match.groupValues[1]}=$redacted"
         }
             .replace(SENSITIVE_FLAG) { match ->

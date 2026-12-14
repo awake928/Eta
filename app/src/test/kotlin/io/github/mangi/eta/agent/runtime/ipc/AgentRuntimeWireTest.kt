@@ -35,6 +35,24 @@ import io.github.mangi.eta.agent.runtime.archive.replayProjection
 @Config(sdk = [34, 36])
 class AgentRuntimeWireTest {
     @Test
+    fun riskDetailsSurviveIpcButNotRecoveryOrLogs() {
+        val command = "rm /sdcard/" + "a".repeat(180) + "/example.txt"
+        val preview = io.github.mangi.eta.agent.tool.ToolRiskPreview(
+            "删除文件", listOf(command.removePrefix("rm ")), command, false,
+        )
+        val request = AgentEvent.ToolConfirmationRequested(
+            1, "call", preview.category, command.take(160), 30_000L, "notice", preview,
+        )
+        for (event in listOf(request, request.copy(riskPreview = null), request.copy(
+            riskPreview = preview.copy(targets = emptyList(), truncated = true),
+        ))) {
+            assertEquals(event, AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(event)))
+            assertNull(event.recoveryProjection())
+            assertFalse(event.toLogLine().contains("/sdcard/"))
+        }
+    }
+
+    @Test
     fun legacySearchSuggestionsEventsAreIgnoredAndBlockSourcesRoundTrip() {
         assertNull(AgentEventJsonCodec.decode("""{"type":"search_suggestions","round":2,"index":4,"html":"忽略"}"""))
         val sources = listOf(

@@ -1,0 +1,22 @@
+<resources>
+    <string name="risk_delete_targets">將嘗試刪除以下 %1$d 個路徑</string>
+    <string name="risk_source">原位置</string>
+    <string name="risk_destination">目標位置</string>
+    <string name="risk_delete">刪除可能不經過資源回收筒，檔案或目錄中的內容可能無法復原。</string>
+    <string name="risk_truncate">縮短檔案會遺失遭截斷的內容。</string>
+    <string name="risk_write">寫入可能覆蓋現有內容，原始檔案可能無法復原。</string>
+    <string name="risk_move">原位置的檔案可能被移走，目標位置的同名檔案可能被覆蓋。</string>
+    <string name="risk_uninstall">解除安裝可能同時移除應用程式儲存在本機的資料。</string>
+    <string name="risk_clear">清除後應用程式將重設，登入狀態、設定和本機資料可能遺失。</string>
+    <string name="risk_permissions">變更權限或停用應用程式可能導致部分功能無法使用。</string>
+    <string name="risk_disk">寫入可能覆蓋原始資料，導致檔案遺失或裝置無法啟動。</string>
+    <string name="risk_format">格式化會清除目標分割區上的資料。</string>
+    <string name="risk_reboot">重新啟動會中斷執行中的任務，未儲存的內容可能遺失。</string>
+    <string name="risk_stop">結束 Eta 會中斷目前的任務，未儲存的進度可能遺失。</string>
+    <string name="risk_system">系統行為可能改變，部分功能或連線可能中斷。</string>
+    <string name="risk_other">操作可能無法復原，請核對後再確認。</string>
+    <string name="risk_unknown">無法確定全部影響範圍，請核對原始指令；不確定時請取消。</string>
+    <string name="risk_truncated">指令過長，僅顯示開頭，無法核對全部影響範圍。建議取消並拆分操作。</string>
+    <string name="risk_show_command">查看原始指令</string>
+    <string name="risk_hide_command">收合指令</string>
+</resources>

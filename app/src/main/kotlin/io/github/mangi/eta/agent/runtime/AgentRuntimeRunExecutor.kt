@@ -51,6 +51,7 @@ import io.github.mangi.eta.agent.tool.ToolConfirmationUnansweredException
 import io.github.mangi.eta.agent.tool.ToolExecutionDecision
 import io.github.mangi.eta.agent.tool.ToolRisk
 import io.github.mangi.eta.agent.tool.ToolRiskPolicy
+import io.github.mangi.eta.agent.tool.ToolRiskPreview
 import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -578,11 +579,12 @@ internal class AgentRuntimeRunExecutor(
                             }
                         }
                         val confirmName = risk?.category ?: confirmation.name
-                        val summary = confirmation.summary ?: if (risk != null) {
-                            callArgs.optString("command")
-                                .ifBlank { callArgs.optString("path") }
-                                .ifBlank { toolArgumentFormatter.summarizeArguments(call) }
-                                .take(160)
+                        val preview = risk?.let {
+                            ToolRiskPreview.from(it, callArgs.optString("command"), toolArgumentFormatter::redactDisplaySecrets)
+                        }
+                        val summary = confirmation.summary ?: if (preview != null) {
+                            // 旧界面的短摘要；新版展示独立的目标清单和命令详情。
+                            preview.command.ifBlank { preview.targets.joinToString("、") }.take(160)
                         } else {
                             toolArgumentFormatter.summarizeArguments(call)
                         }
@@ -595,6 +597,7 @@ internal class AgentRuntimeRunExecutor(
                                     summary = summary,
                                     timeoutMs = TOOL_CONFIRMATION_TIMEOUT_MS,
                                     notice = risk?.let { narrativeNotice(session, it) }.orEmpty(),
+                                    riskPreview = preview,
                                 ),
                             )
                         }

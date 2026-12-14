@@ -9,6 +9,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.tool.ToolRiskPreview
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -27,11 +28,14 @@ internal fun PendingConfirmBar(
     onCustom: (String) -> Unit = {},
     subtitle: String? = null,
     notice: String = "",
+    riskPreview: ToolRiskPreview? = null,
 ) {
     InlineDecisionCard(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             DecisionTitle(title, textAlign = TextAlign.Center)
-            if (!subtitle.isNullOrBlank()) {
+            if (riskPreview != null) {
+                RiskDetails(riskPreview)
+            } else if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MiuixTheme.textStyles.footnote1,

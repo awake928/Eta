@@ -1,0 +1,22 @@
+<resources>
+    <string name="risk_delete_targets">Paths to delete: %1$d</string>
+    <string name="risk_source">Source</string>
+    <string name="risk_destination">Destination</string>
+    <string name="risk_delete">Deletion may bypass the trash. Files and folder contents may be unrecoverable.</string>
+    <string name="risk_truncate">Shortening a file discards the content beyond its new end.</string>
+    <string name="risk_write">Writing may overwrite existing content. The original may not be recoverable.</string>
+    <string name="risk_move">Files may be moved from their original location and replace files at the destination.</string>
+    <string name="risk_uninstall">Uninstalling the app may also remove its local data.</string>
+    <string name="risk_clear">Resetting the app may erase sign-ins, settings and local data.</string>
+    <string name="risk_permissions">Changing permissions or disabling an app may stop some features from working.</string>
+    <string name="risk_disk">Overwriting data may destroy files or prevent the device from starting.</string>
+    <string name="risk_format">Formatting erases the data on the target partition.</string>
+    <string name="risk_reboot">Restarting interrupts running tasks. Unsaved work may be lost.</string>
+    <string name="risk_stop">Stopping Eta interrupts the current task. Unsaved progress may be lost.</string>
+    <string name="risk_system">System behavior may change and some features or connections may stop working.</string>
+    <string name="risk_other">This may be irreversible. Check the details before confirming.</string>
+    <string name="risk_unknown">The full scope is unclear. Review the command and cancel if unsure.</string>
+    <string name="risk_truncated">Only the beginning of this long command is shown. Cancel and split it into smaller steps to verify its full impact.</string>
+    <string name="risk_show_command">View original command</string>
+    <string name="risk_hide_command">Hide command</string>
+</resources>
