@@ -12,6 +12,7 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -70,6 +71,7 @@ class EtaDatabaseMigrationTest {
                 EtaDatabase.MIGRATION_33_34,
                 EtaDatabase.MIGRATION_34_35,
                 EtaDatabase.MIGRATION_35_36,
+                EtaDatabase.MIGRATION_36_37,
             )
             .build()
         try {
@@ -126,9 +128,23 @@ class EtaDatabaseMigrationTest {
             assertEquals(oversizedCheckpoint?.historyJson, oversizedCheckpoint?.journalJson)
             assertEquals("[]", clearedLegacyHistory)
             assertEquals("[]", conversations.first { it.id == "conv-1" }.appliedRuntimeRunIdsJson)
-            assertEquals("", conversations.first { it.id == "conv-1" }.roleplayJson)
-            assertEquals("", conversations.first { it.id == "conv-1" }.revisionsJson)
-            assertEquals(emptyList<CharacterEntity>(), runBlocking(Dispatchers.IO) { database.characterDao().characters() })
+            // 角色扮演功能下线后，角色表与消息修订列必须随迁移移除，普通会话与上下文保持完整。
+            val roleTables = runBlocking(Dispatchers.IO) {
+                database.openHelper.readableDatabase.query(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' " +
+                        "AND name IN ('roleplay_characters', 'roleplay_user_persona')"
+                ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+            }
+            assertEquals(emptyList<String>(), roleTables)
+            val roleColumns = runBlocking(Dispatchers.IO) {
+                database.openHelper.readableDatabase.query("PRAGMA table_info(conversations)").use { cursor ->
+                    val name = cursor.getColumnIndex("name")
+                    buildList { while (cursor.moveToNext()) add(cursor.getString(name)) }
+                }
+            }
+            assertTrue("roleplay_json" !in roleColumns)
+            assertTrue("revisions_json" !in roleColumns)
+            assertEquals("保留的对话", runBlocking(Dispatchers.IO) { database.conversationDao().conversation("conv-1")?.title })
             assertEquals("off", conversations.first { it.id == "conv-1" }.reasoningEffort)
             assertEquals(null, conversations.first { it.id == "conv-1" }.modelId)
             assertEquals(false, conversations.first { it.id == "conv-1" }.isPinned)

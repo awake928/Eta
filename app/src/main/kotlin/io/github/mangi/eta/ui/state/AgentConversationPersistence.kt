@@ -3,8 +3,6 @@ package io.github.mangi.eta.ui.state
 import android.content.Context
 import androidx.room.withTransaction
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
-import io.github.mangi.eta.agent.roleplay.RoleplayBinding
-import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.repository.ConversationBranchRepository
@@ -82,8 +80,6 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
         val projectId: String?,
         val reasoningEffort: ReasoningEffort,
         val appliedRuntimeRunIds: List<String>,
-        val roleplay: RoleplayBinding?,
-        val roleplayMessages: RoleplayMessageState,
         val modelId: String?,
         val messages: List<AgentChatMessageUi>,
         val history: List<AgentModelClient.ConversationMessage>,
@@ -99,7 +95,6 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
             projectId: String? = null,
         ) : this(
             title, updatedAt, isPinned, projectId, state.reasoningEffort, state.appliedRuntimeRunIds,
-            state.roleplay, if (state.roleplay == null) RoleplayMessageState() else state.roleplayMessages,
             state.modelId, state.messages, state.history, state.journal.ifEmpty { state.history },
             state.isConversationLoaded, state.messageStartIndex,
         )
@@ -108,7 +103,7 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
             title == other.title && updatedAt == other.updatedAt && isPinned == other.isPinned &&
                 projectId == other.projectId &&
                 reasoningEffort == other.reasoningEffort &&
-                appliedRuntimeRunIds == other.appliedRuntimeRunIds && roleplay == other.roleplay &&
-                roleplayMessages == other.roleplayMessages && modelId == other.modelId
+                appliedRuntimeRunIds == other.appliedRuntimeRunIds &&
+                modelId == other.modelId
     }
 }

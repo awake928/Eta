@@ -20,9 +20,7 @@ import io.github.mangi.eta.agent.imagegen.ImageGenToolExecutor
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.memory.AgentMemoryContextBuilder
 import io.github.mangi.eta.agent.memory.ConversationMemoryPins
-import io.github.mangi.eta.agent.roleplay.CharacterMemoryTools
 import io.github.mangi.eta.agent.project.ProjectRunContext
-import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolCatalog
@@ -157,7 +155,6 @@ internal class AgentRuntimeRunExecutor(
         // 失败清理需要在 try 外拿到会话 id。
         var memoryConversationId: String? = null
         val result = try {
-            val contextWindow = request.config.knownContextWindow
             checkpointRecorder = AgentRunCheckpointRecorder.create(appContext, request)
             entrySurfaceGuard = EntrySurfaceGuard.from(
                 handoff = request.handoff,
@@ -189,36 +186,11 @@ internal class AgentRuntimeRunExecutor(
             val conversationId = uiPayload?.conversationId
                 ?.takeIf { it.isNotBlank() }
             memoryConversationId = conversationId
-            val roleplayContext = conversationId?.let { id ->
-                runBlocking { RoleplayRunContext.resolve(appContext, id, contextWindow, memoryEnabled) }
-            }
             val baseTerminalContext = TerminalExecutionContext.capture(appContext)
             val projectContext = conversationId?.let { id ->
                 runBlocking { ProjectRunContext.resolve(appContext, id, baseTerminalContext) }
             }
             val effectiveTerminalContext = projectContext?.applyTo(baseTerminalContext) ?: baseTerminalContext
-            if (request.operation == AgentRuntimeWire.OP_REWRITE_REPLY) {
-                require(roleplayContext != null) {
-                    AppStrings.get(R.string.runtime_err_rewrite_roleplay_only, "只有角色会话可以改写角色回复")
-                }
-                val target = request.rewriteTargetMessageId?.takeIf { it.isNotBlank() && it.length <= 256 }
-                    ?: throw IllegalArgumentException(
-                        AppStrings.get(R.string.runtime_err_rewrite_target_missing, "缺少有效的角色回复目标")
-                    )
-                require(runBlocking {
-                    EtaDatabase.get(appContext).conversationDao().hasAssistantMessage(conversationId, target)
-                }) {
-                    AppStrings.get(
-                        R.string.runtime_err_rewrite_target_not_found,
-                        "角色回复目标不存在或不属于当前会话",
-                    )
-                }
-            }
-            val characterMemoryTools = roleplayContext?.let { roleplay ->
-                CharacterMemoryTools(appContext, roleplay.characterId) {
-                    runBlocking { AgentMemoryRepository.isEnabled() }
-                }
-            }
             val memoryContext = if (memoryEnabled) {
                 runCatching {
                     ConversationMemoryPins.contextFor(
@@ -297,7 +269,6 @@ internal class AgentRuntimeRunExecutor(
                 memoryToolsEnabled = {
                     runBlocking { AgentMemoryRepository.isEnabled() }
                 },
-                memoryWritable = roleplayContext == null,
                 screenshotExcludedPackages = {
                     entrySurfaceGuard?.consumeScreenshotExcludedPackages().orEmpty()
                 },
@@ -400,7 +371,6 @@ internal class AgentRuntimeRunExecutor(
                 mcpTools = mcpTools,
                 subagentAllowed = subagentAllowed(),
                 includeHistoryTool = historyTool != null,
-                includeCharacterMemoryTools = characterMemoryTools != null && memoryEnabled,
                 includeScheduledManageTool = scheduledRunContext == null &&
                     supportsHistoryTool(request.operation),
                 includeScheduledSelfRunTools = scheduledRunContext != null,
@@ -490,18 +460,6 @@ internal class AgentRuntimeRunExecutor(
                             )
                         } else if (subCall.name == AgentConversationToolCatalog.READ_HISTORY && historyTool != null) {
                             historyTool.execute(subCall)
-                        } else if (subCall.name in CharacterMemoryTools.NAMES && characterMemoryTools != null) {
-                            if (!Prefs.isToolEnabled(subCall.name)) {
-                                AgentModelClient.ToolResult(
-                                    JSONObject()
-                                        .put("ok", false)
-                                        .put("code", "TOOL_DISABLED")
-                                        .put("message", "工具 ${subCall.name} 已在工具列表中关闭，本次未执行")
-                                        .toString(),
-                                )
-                            } else {
-                                characterMemoryTools.execute(subCall)
-                            }
                         } else {
                             childRouting.execute(subCall)
                         }
@@ -509,7 +467,6 @@ internal class AgentRuntimeRunExecutor(
                 },
                 skillContext = skillContext,
                 memoryContext = memoryContext,
-                roleplayContext = roleplayContext,
                 extraSystemContext = extraSystemContext,
                 deviceProfile = deviceProfile,
                 additionalToolsProvider = { JSONArray(runTools.toString()) },
@@ -672,18 +629,6 @@ internal class AgentRuntimeRunExecutor(
                     }
                 } else if (call.name == AgentConversationToolCatalog.READ_HISTORY && historyTool != null) {
                     historyTool.execute(call)
-                } else if (call.name in CharacterMemoryTools.NAMES && characterMemoryTools != null) {
-                    if (!Prefs.isToolEnabled(call.name)) {
-                        AgentModelClient.ToolResult(
-                            JSONObject()
-                                .put("ok", false)
-                                .put("code", "TOOL_DISABLED")
-                                .put("message", "工具 ${call.name} 已在工具列表中关闭，本次未执行")
-                                .toString(),
-                        )
-                    } else {
-                        characterMemoryTools.execute(call)
-                    }
                 } else routingExecutor.execute(call).also { result ->
                     if (call.name == "memory_write") {
                         runCatching { JSONObject(result.content) }.getOrNull()
@@ -699,8 +644,6 @@ internal class AgentRuntimeRunExecutor(
                 operationId = request.runId,
                 initialUserMessageId = uiPayload?.promptMessageId(request.runId) ?: "user-${request.runId}",
                 initialSupplementIndex = uiPayload?.lastSupplementIndex ?: 0,
-                roleplayContext = roleplayContext,
-                rewriteReply = request.operation == AgentRuntimeWire.OP_REWRITE_REPLY,
                 compactOnly = request.operation == AgentRuntimeWire.OP_COMPACT,
                 onContextSnapshot = { snapshot ->
                     // 压缩会把历史里的记忆写入摘要掉，下一轮需要重新注入最新记忆。
@@ -752,7 +695,6 @@ internal class AgentRuntimeRunExecutor(
                 transcript = completedResponse.transcript,
                 contextSnapshot = completedResponse.contextSnapshot?.copy(operationId = request.runId),
                 operation = request.operation,
-                rewriteTargetMessageId = request.rewriteTargetMessageId,
             )
         } catch (throwable: Throwable) {
             // 失败时历史是否完整落盘不确定，放弃固定的记忆快照；记忆未变时重新注入的内容逐字节相同。
@@ -805,7 +747,6 @@ internal class AgentRuntimeRunExecutor(
                 transcript = modelFailure?.transcript.orEmpty(),
                 contextSnapshot = modelFailure?.contextSnapshot?.copy(operationId = request.runId) ?: session.contextSnapshot,
                 operation = request.operation,
-                rewriteTargetMessageId = request.rewriteTargetMessageId,
             )
         } finally {
             // 先标记收尾，再释放 GUI 控制权，防止释放胶囊到 session.complete 落盘之间出现灵动岛误提升空窗。
@@ -1117,8 +1058,6 @@ internal class AgentRuntimeRunExecutor(
             mcpTools: JSONArray,
             subagentAllowed: Boolean,
             includeHistoryTool: Boolean,
-            includeCharacterMemoryTools: Boolean,
-            isToolEnabled: (String) -> Boolean = Prefs::isToolEnabled,
             includeScheduledManageTool: Boolean = false,
             includeScheduledSelfRunTools: Boolean = false,
             includeImageGenTool: Boolean = false,
@@ -1128,16 +1067,6 @@ internal class AgentRuntimeRunExecutor(
             if (includeScheduledManageTool) ScheduledTaskToolCatalog.appendManageTool(tools)
             if (includeScheduledSelfRunTools) ScheduledTaskToolCatalog.appendSelfRunTools(tools)
             if (includeImageGenTool) ImageGenToolCatalog.appendTo(tools)
-            if (includeCharacterMemoryTools) {
-                val temp = JSONArray().also(CharacterMemoryTools::appendSchemas)
-                for (index in 0 until temp.length()) {
-                    val schema = temp.getJSONObject(index)
-                    val name = schema.getJSONObject("function").getString("name")
-                    if (isToolEnabled(name)) {
-                        tools.put(schema)
-                    }
-                }
-            }
         }
     }
 }

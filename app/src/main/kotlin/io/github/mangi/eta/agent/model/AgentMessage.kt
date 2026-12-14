@@ -8,7 +8,7 @@ import org.json.JSONObject
 /**
  * 运行时统一不可变消息模型。
  *
- * 循环、上下文压缩、角色投影与协议适配器统一基于强类型消息流转；
+ * 循环、上下文压缩与协议适配器统一基于强类型消息流转；
  * 各协议在网络边界按白名单生成请求 JSON，避免把内部运行期标记混入请求体。
  */
 internal sealed interface AgentMessage {
@@ -17,7 +17,6 @@ internal sealed interface AgentMessage {
     data class System(
         val content: String,
         override val messageId: String = "",
-        val isCharacterPersona: Boolean = false,
     ) : AgentMessage
 
     data class User(
@@ -139,11 +138,9 @@ internal sealed interface AgentMessage {
         fun system(
             content: String,
             messageId: String = "",
-            isCharacterPersona: Boolean = false,
         ): System = System(
             content = content,
             messageId = messageId,
-            isCharacterPersona = isCharacterPersona,
         )
 
         fun userText(

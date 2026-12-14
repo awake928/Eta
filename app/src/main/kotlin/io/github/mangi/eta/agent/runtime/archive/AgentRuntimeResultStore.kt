@@ -50,7 +50,7 @@ internal object AgentRuntimeResultStore {
             AgentRuntimeWire.CompletedRun(
                 AgentRuntimeWire.EntryHandoff(header.handoffId, header.handoffSource, header.handoffPayload, header.dismissEntrySurface),
                 AgentRuntimeWire.RunResult(header.runId, header.ok, "", contextSnapshotRef = header.runId,
-                    operation = header.operation, rewriteTargetMessageId = header.rewriteTargetMessageId),
+                    operation = header.operation),
                 header.createdAt,
             )
         }
@@ -104,7 +104,6 @@ internal object AgentRuntimeResultStore {
             transcriptJson = AgentConversationCodec.encodeTranscriptForStorage(result.transcript),
             contextSnapshotJson = result.contextSnapshot?.encode().orEmpty(),
             operation = result.operation,
-            rewriteTargetMessageId = result.rewriteTargetMessageId,
             createdAt = createdAt,
         )
     }
@@ -125,7 +124,6 @@ internal object AgentRuntimeResultStore {
                 reasoningContent = reasoningContent,
                 contextSnapshot = AgentContextSnapshot.decode(contextSnapshotJson),
                 operation = operation,
-                rewriteTargetMessageId = rewriteTargetMessageId,
                 transcript = legacyCompatibleTranscript(
                     raw = transcriptJson,
                     ok = ok,

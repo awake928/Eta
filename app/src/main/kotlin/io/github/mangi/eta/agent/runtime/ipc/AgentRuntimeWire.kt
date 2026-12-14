@@ -45,7 +45,6 @@ internal object AgentRuntimeWire {
     const val MSG_READ_CONTEXT_RESULT = 15
     const val OP_CHAT = "chat"
     const val OP_COMPACT = "compact"
-    const val OP_REWRITE_REPLY = "rewrite_reply"
 
     const val AGENT_UI_HANDOFF_SOURCE = "agent_ui"
     const val ETA_VOICE_HANDOFF_SOURCE = "eta_voice"
@@ -207,9 +206,12 @@ internal object AgentRuntimeWire {
         val handoff: EntryHandoff? = null,
         val modelSessionId: String = "",
         val operation: String = OP_CHAT,
-        val rewriteTargetMessageId: String? = null,
         val assistantScreenContext: String = "",
     ) {
+        init {
+            require(operation == OP_CHAT || operation == OP_COMPACT)
+        }
+
         // 旧入口沿用会话 handoff；无持久会话的入口以首个 run 为会话起点。
         val effectiveModelSessionId: String
             get() = modelSessionId.ifBlank {
@@ -286,7 +288,6 @@ internal object AgentRuntimeWire {
         val contextSnapshot: AgentContextSnapshot? = null,
         val contextSnapshotRef: String = "",
         val operation: String = OP_CHAT,
-        val rewriteTargetMessageId: String? = null,
     )
 
     data class EntryHandoff(
@@ -365,7 +366,6 @@ internal object AgentRuntimeWire {
         putString(KEY_MODEL, request.config.model)
         putString(KEY_MODEL_DISPLAY_NAME, request.config.modelDisplayName)
         putString("operation", request.operation)
-        request.rewriteTargetMessageId?.let { putString("rewrite_target_message_id", it) }
         request.config.contextWindow?.let { putInt(KEY_CONTEXT_WINDOW, it) }
         request.config.maxOutputTokens?.let { putInt(KEY_MAX_OUTPUT_TOKENS, it) }
         putBoolean(KEY_SUPPORTS_IMAGE_INPUT, request.config.supportsImageInput)
@@ -491,10 +491,7 @@ internal object AgentRuntimeWire {
             assistantScreenContext = bundle.getString(KEY_ASSISTANT_SCREEN_CONTEXT).orEmpty().also {
                 require(it.length <= AssistantScreenContextProjection.MAX_CHARS) { "助理屏幕上下文超过容量预算" }
             },
-            operation = bundle.getString("operation")?.also { require(it in setOf(OP_CHAT, OP_COMPACT, OP_REWRITE_REPLY)) } ?: OP_CHAT,
-            rewriteTargetMessageId = bundle.getString("rewrite_target_message_id")?.also {
-                require(it.isNotBlank() && it.length <= 256) { "Invalid rewrite target" }
-            },
+            operation = bundle.getString("operation") ?: OP_CHAT,
             modelSessionId = bundle.getString(KEY_MODEL_SESSION_ID).orEmpty(),
             config = AgentModelClient.ModelConfig(
                 providerId = bundle.getString(KEY_PROVIDER_ID).orEmpty(),
@@ -611,7 +608,6 @@ internal object AgentRuntimeWire {
     private fun RunResult.toBundle(compactForDrain: Boolean, payloadDirectory: File? = null): Bundle = Bundle().apply {
         if (!compactForDrain) AgentWireText.put(this, "complete_result_json", json.encodeToString(this@toBundle), payloadDirectory)
         putString("operation", operation)
-        rewriteTargetMessageId?.let { putString("rewrite_target_message_id", it) }
         if (compactForDrain && runId.isNotBlank()) {
             putString("context_snapshot_ref", runId)
         } else {
@@ -647,7 +643,6 @@ internal object AgentRuntimeWire {
             contextSnapshot = AgentContextSnapshot.decode(bundle.getString("context_snapshot")),
             contextSnapshotRef = bundle.getString("context_snapshot_ref").orEmpty(),
             operation = bundle.getString("operation") ?: OP_CHAT,
-            rewriteTargetMessageId = bundle.getString("rewrite_target_message_id"),
             runId = bundle.getString(KEY_RUN_ID).orEmpty(),
             ok = bundle.getBoolean(KEY_OK),
             content = bundle.getString(KEY_CONTENT).orEmpty(),

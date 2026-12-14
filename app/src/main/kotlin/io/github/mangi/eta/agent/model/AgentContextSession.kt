@@ -17,10 +17,8 @@ internal class AgentContextSession(
     private val onEvent: (AgentEvent) -> Unit,
     private val onContextSnapshot: (AgentContextSnapshot) -> Unit,
     private val transcriptSize: () -> Int = { 0 },
-    private val roleplay: Boolean = false,
     private val mainToolsProvider: () -> List<AgentToolDefinition> = ::emptyList,
     private val mainSessionId: String = operationId,
-    private val messageProjector: ((List<AgentMessage>) -> List<AgentMessage>)? = null,
     private val enableCacheReuse: Boolean = false,
     private val subagentsDigestProvider: (() -> String)? = null,
 ) {
@@ -105,10 +103,8 @@ internal class AgentContextSession(
                 config = config,
                 provider = provider,
                 controller = runController,
-                roleplay = roleplay,
                 mainTools = mainToolsProvider(),
                 mainSessionId = mainSessionId,
-                messageProjector = messageProjector,
                 enableCacheReuse = enableCacheReuse,
                 subagentsDigestProvider = subagentsDigestProvider,
             ).compactWithOutcome(

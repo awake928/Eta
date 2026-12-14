@@ -21,8 +21,6 @@ internal data class ConversationEntity(
     val reasoningEffort: String = ReasoningEffort.DEFAULT.wireValue,
     @ColumnInfo(name = "history_json") val historyJson: String = "[]",
     @ColumnInfo(name = "applied_runtime_run_ids_json") val appliedRuntimeRunIdsJson: String = "[]",
-    @ColumnInfo(name = "roleplay_json", defaultValue = "''") val roleplayJson: String = "",
-    @ColumnInfo(name = "revisions_json", defaultValue = "''") val revisionsJson: String = "",
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     /** 会话最近使用的本地 Model.id；null 表示跟随默认模型。 */
@@ -38,8 +36,6 @@ internal data class ConversationMetadata(
     @ColumnInfo(name = "thinking_enabled") val thinkingEnabled: Boolean,
     @ColumnInfo(name = "reasoning_effort") val reasoningEffort: String,
     @ColumnInfo(name = "applied_runtime_run_ids_json") val appliedRuntimeRunIdsJson: String,
-    @ColumnInfo(name = "roleplay_json") val roleplayJson: String = "",
-    @ColumnInfo(name = "revisions_json") val revisionsJson: String = "",
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "model_id") val modelId: String? = null,
@@ -47,7 +43,7 @@ internal data class ConversationMetadata(
     @ColumnInfo(name = "project_id") val projectId: String? = null,
 )
 
-/** 会话侧栏只读取定长预览，不读取上下文、角色卡与修订正文。 */
+/** 会话侧栏只读取定长预览，不读取上下文正文。 */
 internal data class ConversationIndexRow(
     val id: String,
     val title: String,
@@ -59,7 +55,6 @@ internal data class ConversationIndexRow(
     @ColumnInfo(name = "message_type") val messageType: String?,
     @ColumnInfo(name = "message_preview") val messagePreview: String?,
     @ColumnInfo(name = "tool_name") val toolName: String?,
-    @ColumnInfo(name = "has_roleplay") val hasRoleplay: Boolean,
     @ColumnInfo(name = "is_pinned") val isPinned: Boolean = false,
     @ColumnInfo(name = "project_id") val projectId: String? = null,
 )
@@ -72,8 +67,6 @@ internal data class ConversationIdentity(
     @ColumnInfo(name = "is_pinned") val isPinned: Boolean = false,
     @ColumnInfo(name = "project_id") val projectId: String? = null,
 )
-
-internal data class ConversationMessageContent(val id: String, val content: String)
 
 @Serializable
 @Entity(

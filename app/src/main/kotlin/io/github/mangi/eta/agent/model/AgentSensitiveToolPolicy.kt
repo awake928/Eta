@@ -8,6 +8,8 @@ import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
 internal object AgentSensitiveToolPolicy {
     fun isSensitive(toolName: String): Boolean =
         toolName.startsWith("mcp_") || toolName in sensitiveTools ||
+            // 历史或扩展记忆工具的原始数据同样不得落盘。
+            toolName.endsWith("_memory_get") || toolName.endsWith("_memory_write") ||
             toolName in PersonalSearchTools.names || toolName in AgentPhoneToolCatalog.names ||
             // 合并工具可能在同一名称下携带不同敏感度的参数；持久化时按整个领域保守处理。
             toolName in AgentConsolidatedTools.names
@@ -50,7 +52,5 @@ internal object AgentSensitiveToolPolicy {
         "set_setting",
         "memory_get",
         "memory_write",
-        "character_memory_get",
-        "character_memory_write",
     )
 }

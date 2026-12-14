@@ -10,16 +10,14 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
 
 class AgentContinuationBuilderTest {
     @Test
-    fun rewriteAndCompactionCannotBecomeAnOrdinaryToolEnabledContinuation() {
-        listOf(AgentRuntimeWire.OP_REWRITE_REPLY, AgentRuntimeWire.OP_COMPACT).forEach { operation ->
-            val request = AgentRuntimeWire.RunRequest(
-                runId = "run-old", prompt = "原角色回复", config = modelConfig(), images = emptyList(),
-                operation = operation, rewriteTargetMessageId = "assistant-old",
-                handoff = AgentRuntimeWire.EntryHandoff("run-old", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, "conversation"),
-            )
-            assertThrows(IllegalArgumentException::class.java) {
-                AgentContinuationBuilder.build(request, AgentModelClient.ModelResponse.Text("改写正文"), "继续")
-            }
+    fun compactionCannotBecomeAnOrdinaryToolEnabledContinuation() {
+        val request = AgentRuntimeWire.RunRequest(
+            runId = "run-old", prompt = "", config = modelConfig(), images = emptyList(),
+            operation = AgentRuntimeWire.OP_COMPACT,
+            handoff = AgentRuntimeWire.EntryHandoff("run-old", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, "conversation"),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            AgentContinuationBuilder.build(request, AgentModelClient.ModelResponse.Text("摘要正文"), "继续")
         }
     }
 

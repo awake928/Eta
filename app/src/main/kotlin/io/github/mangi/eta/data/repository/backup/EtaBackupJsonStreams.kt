@@ -37,10 +37,17 @@ internal object EtaBackupJsonStreams {
     const val CONVERSATIONS = "conversations"
     const val MESSAGES = "messages"
     const val CHECKPOINTS = "contextCheckpoints"
-    private val recordFields = setOf(CONVERSATIONS, MESSAGES, CHECKPOINTS)
-    private val knownFields = EtaBackupDocument.serializer().descriptor.let { descriptor ->
+    private val recordFields = mapOf(
+        CONVERSATIONS to fieldNames(ConversationEntity.serializer()),
+        MESSAGES to fieldNames(ConversationMessageEntity.serializer()),
+        CHECKPOINTS to fieldNames(ConversationContextCheckpointEntity.serializer()),
+    )
+    private val knownFields = fieldNames(EtaBackupDocument.serializer())
+
+    private fun fieldNames(serializer: SerializationStrategy<*>): Set<String> = serializer.descriptor.let { descriptor ->
         (0 until descriptor.elementsCount).mapTo(mutableSetOf(), descriptor::getElementName)
     }
+
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = true }
 
     suspend fun export(
@@ -121,7 +128,7 @@ internal object EtaBackupJsonStreams {
                                     )
                                 }
                                 JsonWriter(File(directory, "$name.json").writer(Charsets.UTF_8).buffered()).use { records ->
-                                    copyValue(reader, records, 0, cancellation::ensureActive)
+                                    copyValue(reader, records, 0, cancellation::ensureActive, recordFields.getValue(name))
                                 }
                             }
                             name in knownFields -> {
@@ -260,7 +267,13 @@ internal object EtaBackupJsonStreams {
         return EtaBackupException(message)
     }
 
-    private fun copyValue(reader: JsonReader, writer: JsonWriter, depth: Int, checkCancelled: () -> Unit) {
+    private fun copyValue(
+        reader: JsonReader,
+        writer: JsonWriter,
+        depth: Int,
+        checkCancelled: () -> Unit,
+        rowFields: Set<String>? = null,
+    ) {
         checkCancelled()
         if (depth > 128) {
             throw EtaBackupException(
@@ -270,13 +283,19 @@ internal object EtaBackupJsonStreams {
         when (reader.peek()) {
             JsonToken.BEGIN_ARRAY -> {
                 reader.beginArray(); writer.beginArray()
-                while (reader.hasNext()) copyValue(reader, writer, depth + 1, checkCancelled)
+                while (reader.hasNext()) copyValue(reader, writer, depth + 1, checkCancelled, rowFields)
                 reader.endArray(); writer.endArray()
             }
             JsonToken.BEGIN_OBJECT -> {
                 reader.beginObject(); writer.beginObject()
                 while (reader.hasNext()) {
-                    writer.name(reader.nextName())
+                    val name = reader.nextName()
+                    // 仅过滤记录本身的字段，旧版的大字段无需加载为字符串或写入暂存文件。
+                    if (rowFields != null && name !in rowFields) {
+                        reader.skipValue()
+                        continue
+                    }
+                    writer.name(name)
                     copyValue(reader, writer, depth + 1, checkCancelled)
                 }
                 reader.endObject(); writer.endObject()

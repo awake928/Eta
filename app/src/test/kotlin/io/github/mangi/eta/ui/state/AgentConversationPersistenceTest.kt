@@ -3,10 +3,6 @@ package io.github.mangi.eta.ui.state
 import android.content.Context
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
-import io.github.mangi.eta.agent.roleplay.RoleplayBinding
-import io.github.mangi.eta.agent.roleplay.RoleplayMessageLink
-import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
-import io.github.mangi.eta.agent.roleplay.RoleplayReplyRevision
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.AgentMessageUi
@@ -249,68 +245,6 @@ class AgentConversationPersistenceTest {
 
         assertEquals(0, allEvents())
         assertEquals(original.messages, AgentConversationStore.loadAllMessages(context, "active"))
-    }
-
-    @Test
-    fun offscreenRoleplayRevisionsUpdateStoredRowsWithoutLoadingTheirMessageWindow() = runBlocking {
-        val messages = (0 until 300).map { index ->
-            if (index % 2 == 0) UserMessageUi("message-$index", "正文-$index")
-            else AgentMessageUi("message-$index", "正文-$index")
-        }
-        val original = state("active").copy(
-            messages = messages,
-            roleplay = RoleplayBinding("character", "{}", "旅人"),
-            roleplayMessages = RoleplayMessageState(links = messages.associate { it.id to RoleplayMessageLink(it.id) }),
-        )
-        AgentConversationPersistence().save(context, snapshot(mapOf("active" to original)))
-        val loaded = AgentConversationStore.load(context)
-        val tail = loaded.conversationsById.getValue("active")
-        assertEquals(172, tail.messageStartIndex)
-        val editedContent = "修订".repeat(10_000)
-        val revised = tail.copy(roleplayMessages = tail.roleplayMessages.copy(revisions = mapOf(
-            "message-0" to RoleplayReplyRevision("正文-0", listOf("正文-0", editedContent), 1),
-            "message-1" to RoleplayReplyRevision("正文-1", listOf("正文-1", "新回答"), 1),
-        )))
-
-        AgentConversationPersistence(loaded).save(context, loaded.copy(conversationsById = mapOf("active" to revised)))
-
-        val allMessages = AgentConversationStore.loadAllMessages(context, "active")
-        assertEquals(300, allMessages.size)
-        assertEquals(UserMessageUi("message-0", editedContent, isEdited = true), allMessages[0])
-        assertEquals(AgentMessageUi("message-1", "新回答"), allMessages[1])
-        assertEquals(messages.drop(2), allMessages.drop(2))
-        assertEquals(setOf("active"), AgentConversationStore.searchConversationIds(context, "新回答"))
-    }
-
-    @Test
-    fun aNewOffscreenRevisionWithAMissingTargetRollsBackWithoutRejectingOldMetadata() = runBlocking {
-        val original = state("active").copy(
-            roleplay = RoleplayBinding("character", "{}", "旅人"),
-            roleplayMessages = RoleplayMessageState(revisions = mapOf(
-                "legacy-missing" to RoleplayReplyRevision("旧正文", listOf("旧正文"), 0),
-            )),
-        )
-        AgentConversationPersistence().save(context, snapshot(mapOf("active" to original)))
-        val loaded = AgentConversationStore.load(context)
-        val persistence = AgentConversationPersistence(loaded)
-        val current = loaded.conversationsById.getValue("active")
-        val revised = current.copy(roleplayMessages = current.roleplayMessages.copy(revisions =
-            current.roleplayMessages.revisions + ("missing-target" to RoleplayReplyRevision("原文", listOf("原文", "修改"), 1))))
-        var failed = false
-        try {
-            persistence.save(context, loaded.copy(conversationsById = mapOf("active" to revised), titles = mapOf("active" to "不应提交")))
-        } catch (_: IllegalStateException) {
-            failed = true
-        }
-
-        assertTrue(failed)
-        val restored = AgentConversationStore.loadConversation(context, "active")!!
-        assertEquals(current.roleplayMessages, restored.roleplayMessages)
-        assertEquals("active", EtaDatabase.get(context).conversationDao().conversation("active")!!.title)
-
-        persistence.save(context, loaded.copy(titles = mapOf("active" to "合法改名")))
-        assertEquals("合法改名", EtaDatabase.get(context).conversationDao().conversation("active")!!.title)
-        assertEquals(current.roleplayMessages, AgentConversationStore.loadConversation(context, "active")!!.roleplayMessages)
     }
 
     private fun state(id: String): AgentChatHomeUiState {

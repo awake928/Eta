@@ -67,7 +67,7 @@ class AgentPromptBuilderTest {
     }
 
     @Test
-    fun currentModelIdentityAndDeviceProfileFollowConfigWithoutOverridingPersona() {
+    fun currentModelIdentityAndDeviceProfileFollowConfigWithoutOverridingSystemPrompt() {
         val profile = AgentDeviceProfile(
             brand = "realme",
             manufacturer = "realme",
@@ -76,7 +76,7 @@ class AgentPromptBuilderTest {
             sdkInt = 37,
             socModel = "SM8850",
         )
-        for (providerPrompt in listOf("你是小满", "")) {
+        for (providerPrompt in listOf("请使用简短的回答", "")) {
             val config = modelConfig(providerPrompt, terminalTools = false, browserTools = false)
                 .copy(
                     providerName = "CustomProvider",

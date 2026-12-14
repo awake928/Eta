@@ -440,7 +440,7 @@
   <string name="ui_environmental_status_5b32a1">环境状态</string>
   <string name="ui_user_skills_748e7f">用户安装</string>
   <string name="ui_long_press_the_power_button_1958d0">电源键长按</string>
-  <string name="ui_leave_blank_to_use_the_default_mobile_agent_prompt_w_21e7c8">你可以在这里告诉 AI 如何与你交流、需要遵循哪些要求，也可以留空。使用角色卡时，会改用角色卡的提示词。</string>
+  <string name="ui_leave_blank_to_use_the_default_mobile_agent_prompt_w_21e7c8">你可以在这里告诉 AI 如何与你交流、需要遵循哪些要求，也可以留空。</string>
   <string name="ui_knew_cb63c6">知道了</string>
   <string name="ui_remove_image_089db3">移除图片</string>
   <string name="ui_remove_file_reference_04bbfc">移除文件引用</string>
@@ -1342,16 +1342,10 @@
   <string name="tool_web_search_description">未使用 Provider 托管搜索时检索公开网页，返回标题、链接与摘要，可在网页工具服务中切换内置、DeepSeek 或自定义接口。</string>
   <string name="tool_fetch_url">读取网页正文</string>
   <string name="tool_fetch_url_description">读取网页正文并分页续读，支持内置静态抓取、DeepSeek 或自定义接口，失败时自动回退到本地静态抓取。</string>
-  <string name="chat_edit_character_reply">编辑角色回复</string>
-  <string name="chat_previous_candidate">上一条候选回复</string>
-  <string name="chat_next_candidate">下一条候选回复</string>
   <string name="chat_image_attachment">图片附件</string>
   <string name="chat_view_image">查看图片</string>
   <string name="reasoning_chip_off">思考</string>
   <string name="reasoning_chip_default">深度思考</string>
-  <string name="chat_edit_preserve_following">保存后原位更新这条消息，并保留后续对话</string>
-  <string name="chat_save_message">保存消息</string>
-  <string name="chat_character_story_start">故事从这里开始</string>
   <string name="tool_details_expand">展开工具详情</string>
   <string name="tool_details_collapse">收起工具详情</string>
   <string name="shared_folders_picker_no_subfolders">此处没有子文件夹</string>
@@ -1359,8 +1353,6 @@
   <string name="memory_mode_preview">预览</string>
   <string name="memory_mode_edit">编辑</string>
   <string name="memory_discard">放弃</string>
-  <string name="chat_character_input_hint">对%1$s说点什么…</string>
-  <string name="chat_character_typing">%1$s 正在回复…</string>
   <string name="speech_tts_gemini">Gemini</string>
   <string name="speech_asr_mimo">MIMO · 语音识别</string>
   <string name="speech_tts_mimo">MIMO</string>
@@ -1485,7 +1477,6 @@
   <string name="conversation_branch_title">%1$s · 分支</string>
   <string name="conversation_branch_unavailable">无法从此处分支：仅支持上下文完整且工具调用已结束的轮次。</string>
   <string name="conversation_branch_failed">创建分支失败，原对话已保留，请重试。</string>
-  <string name="conversation_dock_characters">角色扮演</string>
   <string name="conversation_empty_hint">点击右上角按钮即可开始新对话</string>
   <string name="conversation_model_unconfigured">未配置</string>
   <string name="conversation_permission_attention">权限待处理</string>
@@ -1576,7 +1567,6 @@
   <string name="settings_skills_summary">按需加载的 SOP 与工作流指南</string>
   <string name="settings_mcp_servers_summary">接入外部工具与开放本地 MCP 服务</string>
   <string name="settings_subagents_summary">独立上下文的并行委派、模型与执行上限</string>
-  <string name="settings_characters_summary">兼容酒馆生态，支持角色卡与世界书</string>
   <string name="settings_virtual_display_summary">在离屏虚拟显示中执行 GUI 自动化，不打断前台</string>
   <string name="settings_auto_default_assistant_summary">保持所选目标（Eta 或 Gemini）为默认助理，防止被重置</string>
   <string name="settings_enforce_accessibility_summary">防止系统后台回收或自动关闭无障碍服务</string>

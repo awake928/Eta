@@ -6,7 +6,6 @@ import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.skill.SkillContext
-import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
@@ -124,8 +123,6 @@ internal object AgentModelClient {
         operationId: String = sessionId,
         initialUserMessageId: String = "user-$operationId",
         initialSupplementIndex: Int = 0,
-        roleplayContext: RoleplayRunContext? = null,
-        rewriteReply: Boolean = false,
         assistantScreenContext: String = "",
         extraSystemContext: String = "",
         deviceProfile: AgentDeviceProfile? = null,
@@ -141,7 +138,6 @@ internal object AgentModelClient {
         config.validate()
         val initialCapabilities = capabilitiesProvider()
         fun toolsFor(capabilities: AgentToolCapabilities): List<AgentToolDefinition> {
-            if (rewriteReply) return emptyList()
             val tools = AgentToolCatalog.build(
                 terminalTools = config.terminalTools,
                 browserTools = config.browserTools,
@@ -151,7 +147,6 @@ internal object AgentModelClient {
                 skillGitHubDiscovery = true,
                 skillGitHubInstall = true,
                 memoryTools = memoryContext.enabled,
-                memoryWritable = roleplayContext == null,
                 capabilities = capabilities,
                 localWebSearch = !config.usesHostedWebSearch,
                 disabledTools = Prefs.disabledTools(),
@@ -163,13 +158,12 @@ internal object AgentModelClient {
             return AgentToolDefinition.fromJsonArray(filtered)
         }
         val tools = toolsFor(initialCapabilities)
-        val initialVisibleToolNames = if (rewriteReply) emptySet() else tools.mapTo(mutableSetOf()) { it.name }
+        val initialVisibleToolNames = tools.mapTo(mutableSetOf()) { it.name }
         val initialSystemMessages = AgentPromptBuilder.buildSystemMessages(
             config = config,
             skillContext = skillContext,
             memoryContext = memoryContext,
             rootAvailable = initialCapabilities.rootAvailable,
-            roleplayContext = roleplayContext,
             executionContext = executionContext,
             extraSystemContext = extraSystemContext,
             deviceProfile = deviceProfile,
@@ -182,25 +176,11 @@ internal object AgentModelClient {
                     .getOrNull()
                     ?.let(::add)
             }
-            add(AgentMessage.user(prompt, images))
+            if (!compactOnly) {
+                val initialUser = AgentMessage.user(prompt, images, messageId = initialUserMessageId, isRunStart = true)
+                add(AssistantScreenContextProjection.attach(initialUser, assistantScreenContext))
+            }
         }.toMutableList()
-        if (rewriteReply) {
-            messages[messages.lastIndex] = AgentMessage.userText(
-                "请只改写下面这条角色回复，保持已有事实与实际工具结果，以当前角色设定改善表达。" +
-                    "这不是重新执行任务；不得调用任何工具、重读设备、更新记忆或编造缺失证据。只输出替代正文。\n" +
-                    "<reply_to_rewrite>\n$prompt\n</reply_to_rewrite>",
-            )
-        } else if (!compactOnly) {
-            val initialUser = messages.last() as AgentMessage.User
-            messages[messages.lastIndex] = AssistantScreenContextProjection.attach(
-                initialUser.copy(
-                    messageId = initialUserMessageId,
-                    isRunStart = true,
-                ),
-                assistantScreenContext,
-            )
-        }
-        if (compactOnly) messages.removeAt(messages.lastIndex)
         val transcript = mutableListOf<AgentMessage>()
         val systemCount = initialSystemMessages.size
         onEvent(
@@ -219,13 +199,12 @@ internal object AgentModelClient {
             val capabilities = capabilitiesProvider()
             if (capabilities.rootAvailable != promptRootAvailable) {
                 publishedTools = toolsFor(capabilities)
-                val visibleNames = if (rewriteReply) emptySet() else publishedTools.mapTo(mutableSetOf()) { it.name }
+                val visibleNames = publishedTools.mapTo(mutableSetOf()) { it.name }
                 val systemMessages = AgentPromptBuilder.buildSystemMessages(
                     config,
                     skillContext,
                     memoryContext,
                     capabilities.rootAvailable,
-                    roleplayContext,
                     executionContext,
                     extraSystemContext,
                     deviceProfile = deviceProfile,
@@ -248,7 +227,7 @@ internal object AgentModelClient {
             transcript = transcript,
             systemCount = systemCount,
             operationId = operationId,
-            onContextSnapshot = if (rewriteReply) ({ _ -> }) else onContextSnapshot,
+            onContextSnapshot = onContextSnapshot,
             onTranscript = onTranscript,
             sessionId = sessionId,
             config = config,
@@ -274,8 +253,6 @@ internal object AgentModelClient {
             runController = runController,
             traceFormatter = traceFormatter,
             onEvent = onEvent,
-            purpose = if (rewriteReply) ProviderRequestPurpose.REPLY_REWRITE else ProviderRequestPurpose.CHAT,
-            roleplayContext = roleplayContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
             maxRounds = maxRounds,
@@ -288,7 +265,7 @@ internal object AgentModelClient {
         } catch (throwable: Throwable) {
             throw AgentModelExecutionException(
                 cause = throwable,
-                contextSnapshot = if (rewriteReply) null else loop.contextSnapshot(),
+                contextSnapshot = loop.contextSnapshot(),
                 reasoningContent = loop.reasoningSnapshot(),
                 transcript = AgentToolBatchRecovery.completeInterrupted(
                     AgentConversationCodec.transcript(transcript, 0),
@@ -297,7 +274,7 @@ internal object AgentModelClient {
         }
         return ModelResponse.Text(
             content = result.content,
-            contextSnapshot = if (rewriteReply) null else loop.contextSnapshot(),
+            contextSnapshot = loop.contextSnapshot(),
             reasoningContent = result.reasoningContent,
             transcript = AgentConversationCodec.transcript(transcript, 0),
             stopReason = result.stopReason,

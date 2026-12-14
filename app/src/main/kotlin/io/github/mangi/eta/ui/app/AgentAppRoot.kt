@@ -50,7 +50,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastRoundToInt
@@ -87,13 +86,11 @@ import io.github.mangi.eta.ui.model.AgentHomeAction
 import io.github.mangi.eta.ui.model.AgentMemoryAction
 import io.github.mangi.eta.ui.model.AgentSkillsAction
 import io.github.mangi.eta.ui.model.AgentSystemEnhanceAction
-import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.AgentToolsAction
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import io.github.mangi.eta.ui.model.LOCAL_NETWORK_PERMISSION_ITEM_ID
 import io.github.mangi.eta.ui.model.PermissionHealthAction
 import io.github.mangi.eta.ui.model.PermissionStatusUi
-import io.github.mangi.eta.ui.model.roleplayChatUi
 import io.github.mangi.eta.ui.navigation.AgentNavigator
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.screens.providers.CommunityCatalogProviderScreen
@@ -103,11 +100,6 @@ import io.github.mangi.eta.ui.screens.providers.ModelProviderListScreen
 import io.github.mangi.eta.ui.screens.backup.DataBackupScreen
 import io.github.mangi.eta.ui.screens.browser.AgentBrowserActivity
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
-import io.github.mangi.eta.ui.screens.characters.CharacterDetailScreen
-import io.github.mangi.eta.ui.screens.characters.CharacterEditorScreen
-import io.github.mangi.eta.ui.screens.characters.CharacterLibraryScreen
-import io.github.mangi.eta.ui.screens.characters.CharacterMemoryScreen
-import io.github.mangi.eta.ui.screens.characters.CharacterPersonaScreen
 import io.github.mangi.eta.ui.screens.enhance.SystemEnhanceScreen
 import io.github.mangi.eta.ui.screens.home.AgentHomeScreen
 import io.github.mangi.eta.ui.screens.mcp.McpServerDetailScreen
@@ -142,13 +134,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDialogButton
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
-import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavMotion
@@ -163,7 +152,6 @@ import androidx.compose.runtime.setValue
 import io.github.mangi.eta.ui.state.TerminalProjectTarget
 import io.github.mangi.eta.ui.state.AgentAppState
 import io.github.mangi.eta.ui.state.ArchivedConversationRequest
-import io.github.mangi.eta.ui.state.CharacterLibraryViewModel
 import io.github.mangi.eta.ui.state.CommunityCatalogViewModel
 import io.github.mangi.eta.ui.state.ConversationMarkdownExporter
 import io.github.mangi.eta.ui.state.buildToolsState
@@ -286,7 +274,6 @@ fun AgentAppRoot(
     val permissionHealth = appViewModel.permissionHealth
     val configuration = LocalConfiguration.current
     val toolsState = remember(configuration) { buildToolsState(context) }
-    val characterStore = viewModel<CharacterLibraryViewModel>().store
     val communityCatalogStore = viewModel<CommunityCatalogViewModel>().store
     val requestExecutionNotifications = rememberExecutionNotificationRequest()
     val requestLocalNetworkPermission = rememberLocalNetworkPermissionRequest(permissionHealth::refreshPermissionHealth)
@@ -587,19 +574,14 @@ fun AgentAppRoot(
             onOpenTools = { pushRoute(AppRoute.Tools) },
             onOpenSkills = { pushRoute(AppRoute.Skills) },
             onOpenScheduledTasks = { pushRoute(AppRoute.ScheduledTasks) },
-            onOpenCharacters = { pushRoute(AppRoute.Characters) },
             onOpenPermissions = { pushRoute(AppRoute.Permissions) },
             onOpenSettings = { pushRoute(AppRoute.Settings) },
             onOpenModelProviders = { pushRoute(AppRoute.ModelProviders) },
             homeTitle = if (isHome) agentState.currentConversationTitle else null,
-            homeCharacter = if (isHome) agentState.homeState.roleplayChatUi() else null,
             homeModelPickerState = if (isHome) agentState.modelPickerState else null,
             isHomeStreaming = isHome && agentState.homeState.isStreaming,
             hasPermissionAttention = isHome && hasPermissionAttention,
             onHomeModelSelected = agentState::selectModel,
-            onOpenCharacter = {
-                agentState.homeState.roleplay?.let { pushRoute(AppRoute.CharacterDetail(it.characterId)) }
-            },
             onHomeNewConversationInContext = if (isHome) {
                 { createConversation(projectId = currentProject?.id) }
             } else null,
@@ -634,7 +616,6 @@ fun AgentAppRoot(
 
     fun NavEntryBuilder.registerSecondaryEntries(
         swipeDismiss: NavSwipeDirection?,
-        currentRoute: () -> NavKey?,
         onPush: (AppRoute) -> Unit,
         onPop: () -> Unit,
         onReplace: (AppRoute) -> Unit,
@@ -695,58 +676,6 @@ fun AgentAppRoot(
                     }
                 },
             )
-        }
-        secondaryEntry<AppRoute.Characters>(swipeDismiss, showTopBarBackButton) {
-            LaunchedEffect(Unit) {
-                characterStore.loadLibrary()
-            }
-            CharacterLibraryScreen(
-                characterStore,
-                { if (currentRoute() == AppRoute.Characters) onPush(it) },
-                onPop,
-            )
-        }
-        secondaryEntry<AppRoute.CharacterDetail>(swipeDismiss, showTopBarBackButton) { route ->
-            LaunchedEffect(route.characterId) {
-                characterStore.loadDetail(route.characterId)
-            }
-            CharacterDetailScreen(
-                route.characterId,
-                characterStore,
-                { if (currentRoute() == route) onPush(it) },
-                onPop,
-            ) { binding, greeting ->
-                if (currentRoute() == route) {
-                    agentState.startCharacterConversation(binding, greeting)
-                    conversationPaneOpen = false
-                    settingsDetailStack.clear()
-                    navigator.popToHome()
-                    // 开始新故事直接呈现首页；重置导航呈现态，避免多层退栈扫过角色列表。
-                    navigationResetKey++
-                }
-            }
-        }
-        secondaryEntry<AppRoute.CharacterEditor>(swipeDismiss, showTopBarBackButton) { route ->
-            LaunchedEffect(route.characterId) {
-                characterStore.loadEditor(route.characterId)
-            }
-            CharacterEditorScreen(route.characterId, characterStore, onPop) { id ->
-                if (currentRoute() == route) onReplace(AppRoute.CharacterDetail(id))
-            }
-        }
-        secondaryEntry<AppRoute.CharacterPersona>(swipeDismiss, showTopBarBackButton) {
-            LaunchedEffect(Unit) {
-                characterStore.loadPersona()
-            }
-            CharacterPersonaScreen(characterStore) {
-                if (currentRoute() == AppRoute.CharacterPersona) onPop()
-            }
-        }
-        secondaryEntry<AppRoute.CharacterMemory>(swipeDismiss, showTopBarBackButton) { route ->
-            LaunchedEffect(route.characterId) {
-                characterStore.loadMemory(route.characterId)
-            }
-            CharacterMemoryScreen(route.characterId, characterStore, onPop)
         }
         secondaryEntry<AppRoute.Permissions>(swipeDismiss, showTopBarBackButton) {
             LaunchedEffect(Unit) {
@@ -1158,9 +1087,7 @@ fun AgentAppRoot(
                             }
                             is AgentHomeAction.RegenerateMessage -> {
                                 val impact = agentState.messageRevisionImpact(action.id)
-                                val isRoleplayRewrite = agentState.homeState.roleplay != null &&
-                                    agentState.homeState.messages.any { it.id == action.id && it is AgentMessageUi }
-                                if (isRoleplayRewrite || impact?.laterTurnCount == 0) {
+                                if (impact?.laterTurnCount == 0) {
                                     agentState.regenerateMessage(action.id)
                                 } else if (impact != null) {
                                     messageRegenerateTarget = MessageMutationTarget(action.id, impact.laterTurnCount)
@@ -1168,7 +1095,6 @@ fun AgentAppRoot(
                             }
                             is AgentHomeAction.BranchConversation ->
                                 agentState.branchConversation(action.conversationId, action.messageId)
-                            is AgentHomeAction.SelectReplyCandidate -> agentState.selectReplyCandidate(action.id, action.index)
                             AgentHomeAction.OpenTools -> pushRoute(AppRoute.Tools)
                             AgentHomeAction.OpenSkills -> pushRoute(AppRoute.Skills)
                             AgentHomeAction.OpenPermissions -> pushRoute(AppRoute.Permissions)
@@ -1376,7 +1302,6 @@ fun AgentAppRoot(
                                                 ) {
                                                     registerSecondaryEntries(
                                                         swipeDismiss = detailSwipeDismiss,
-                                                        currentRoute = detailNavigator::current,
                                                         onPush = onDetailPush,
                                                         onPop = onDetailPop,
                                                         onReplace = onDetailReplace,
@@ -1401,7 +1326,6 @@ fun AgentAppRoot(
                     }
                     registerSecondaryEntries(
                         swipeDismiss = activeSwipeDismiss,
-                        currentRoute = navigator::current,
                         onPush = { route -> pushRoute(route) },
                         onPop = ::popRoute,
                         onReplace = { route ->
@@ -1414,29 +1338,6 @@ fun AgentAppRoot(
     }
 
     val sceneBackdrop = currentGlassOverlayBackdrop()
-    var retainedNotice by remember { mutableStateOf<String?>(null) }
-    characterStore.notice?.let { retainedNotice = it }
-    GlassDialog(
-        show = characterStore.notice != null,
-        backdrop = sceneBackdrop,
-        title = stringResource(R.string.conversation_dock_characters),
-        summary = retainedNotice,
-        onDismissRequest = characterStore::dismissNotice,
-        onDismissFinished = { if (characterStore.notice == null) retainedNotice = null },
-    ) {
-        GlassDialogButton(
-            onClick = characterStore::dismissNotice,
-            role = GlassDialogButtonRole.Normal,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = stringResource(R.string.ui_misc_got_it),
-                style = MiuixTheme.textStyles.button,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
 
     var retainedRename by remember { mutableStateOf<ConversationSummaryUi?>(null) }
     conversationRenameTarget?.let { retainedRename = it }
@@ -1871,11 +1772,6 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.Subagents,
     AppRoute.ConversationTitleSettings,
     AppRoute.AssistantOverlaySettings,
-    AppRoute.Characters,
-    is AppRoute.CharacterDetail,
-    is AppRoute.CharacterEditor,
-    AppRoute.CharacterPersona,
-    is AppRoute.CharacterMemory,
     AppRoute.Permissions,
     AppRoute.SystemEnhance,
     AppRoute.AppearanceSettings,

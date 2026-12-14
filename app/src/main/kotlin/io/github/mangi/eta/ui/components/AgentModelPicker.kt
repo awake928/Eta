@@ -104,16 +104,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 聊天首页顶栏的复合标题与模型切换入口：
  * - 新对话：居中呈现轻盈的模型胶囊 `[ ✦ 模型名 ▾ ]`
  * - 对话进行中：上行会话标题，下行紧凑模型副标题，整块可点切换模型
- * - 角色对话：左侧头像直达角色详情，右侧双行展示会话标题（无标题时回落角色名）与当前模型
  */
 @Composable
 internal fun AgentTopBarChatHeader(
     conversationTitle: String?,
-    character: RoleplayChatUi?,
     state: AgentModelPickerUiState,
     isStreaming: Boolean,
     onModelSelected: (String) -> Unit,
-    onOpenCharacter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showPopup by remember { mutableStateOf(false) }
@@ -152,79 +149,6 @@ internal fun AgentTopBarChatHeader(
 
     Box(modifier = modifier) {
         when {
-            character != null -> {
-                val avatarInteractionSource = remember { MutableInteractionSource() }
-                val avatarBorderColor = if (isDark) {
-                    Color.White.copy(alpha = 0.14f)
-                } else {
-                    Color.Black.copy(alpha = 0.08f)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .glassPress(avatarInteractionSource, enabled = true)
-                            .clickable(
-                                interactionSource = avatarInteractionSource,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = onOpenCharacter,
-                            )
-                            .semantics { contentDescription = character.characterName }
-                            .padding(2.dp),
-                    ) {
-                        CharacterAvatar(
-                            name = character.characterName,
-                            avatarPath = character.avatarPath,
-                            size = 28.dp,
-                            shape = CircleShape,
-                            borderWidth = 0.5.dp,
-                            borderColor = avatarBorderColor,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .glassPopupAnchor(
-                                anchor = popupAnchor,
-                                cornerRadius = 10.dp,
-                            )
-                            .clip(RoundedCornerShape(10.dp))
-                            .glassPress(interactionSource, enabled = enabled)
-                            .clickable(
-                                interactionSource = interactionSource,
-                                indication = null,
-                                enabled = enabled,
-                                role = Role.Button,
-                                onClick = triggerModelPicker,
-                            )
-                            .semantics { contentDescription = switchModelDescription }
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                    ) {
-                        val headerTitle = conversationTitle?.takeIf(String::isNotBlank) ?: character.characterName
-                        Text(
-                            text = headerTitle,
-                            style = MiuixTheme.textStyles.body1.copy(
-                                fontSize = 15.5.sp,
-                                lineHeight = 19.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = MiuixTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        ModelSubtitleRow(
-                            selected = selected,
-                            modelName = currentModel,
-                            textColor = subtitleColor,
-                            chevronColor = chevronColor,
-                            showChevron = enabled,
-                        )
-                    }
-                }
-            }
-
             !conversationTitle.isNullOrBlank() -> {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -359,29 +283,6 @@ internal fun AgentTopBarChatHeader(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 anchorContent = {
                     when {
-                        character != null -> {
-                            val headerTitle = conversationTitle?.takeIf(String::isNotBlank) ?: character.characterName
-                            Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)) {
-                                Text(
-                                    text = headerTitle,
-                                    style = MiuixTheme.textStyles.body1.copy(
-                                        fontSize = 15.5.sp,
-                                        lineHeight = 19.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                ModelSubtitleRow(
-                                    selected = selected,
-                                    modelName = currentModel,
-                                    textColor = subtitleColor,
-                                    chevronColor = chevronColor,
-                                    showChevron = enabled,
-                                )
-                            }
-                        }
                         !conversationTitle.isNullOrBlank() -> {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,

@@ -130,10 +130,6 @@ class LocaleResourcesTest {
         assertEquals("快速开始", localizedString("zh-CN", R.string.scheduled_section_quick_start))
         assertEquals("快速開始", localizedString("zh-TW", R.string.scheduled_section_quick_start))
 
-        assertEquals("Roleplay", localizedString("en-US", R.string.character_library_title))
-        assertEquals("角色扮演", localizedString("zh-CN", R.string.character_library_title))
-        assertEquals("角色扮演", localizedString("zh-TW", R.string.character_library_title))
-
         assertEquals("Add from models.dev", localizedString("en-US", R.string.catalog_i18n_title))
         assertEquals("从 models.dev 添加", localizedString("zh-CN", R.string.catalog_i18n_title))
         assertEquals("從 models.dev 新增", localizedString("zh-TW", R.string.catalog_i18n_title))

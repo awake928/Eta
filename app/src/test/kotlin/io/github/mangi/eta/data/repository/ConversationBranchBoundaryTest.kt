@@ -1,7 +1,6 @@
 package io.github.mangi.eta.data.repository
 
 import io.github.mangi.eta.agent.model.provider.AgentModelClient.ConversationMessage
-import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
 import io.github.mangi.eta.data.model.ConversationBranchMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -14,8 +13,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ConversationBranchBoundaryTest {
-    private val emptyRole = RoleplayMessageState()
-
     @Test
     fun onlyClosedFinalRepliesAreCandidates() {
         val rows = outline("user" to "u1", "assistant" to "a1", "tool" to "t1", "assistant" to "a2",
@@ -42,9 +39,9 @@ class ConversationBranchBoundaryTest {
             "assistant" to "assistant-r-2-1", "user" to "u2", "assistant" to "a2")
         val journal = listOf(user("u1"), call(), result(), assistant("assistant-r-2", "第一块\n\n第二块"),
             user("u2"), assistant("a2", "后续内容"))
-        assertEquals(journal.take(4), ConversationBranchBoundary.resolve(rows, journal, emptyRole, "assistant-r-2-1"))
+        assertEquals(journal.take(4), ConversationBranchBoundary.resolve(rows, journal, "assistant-r-2-1"))
         assertThrows(ConversationBranchUnavailable::class.java) {
-            ConversationBranchBoundary.resolve(rows, journal, emptyRole, "assistant-r-2-0")
+            ConversationBranchBoundary.resolve(rows, journal, "assistant-r-2-0")
         }
     }
 
@@ -52,8 +49,8 @@ class ConversationBranchBoundaryTest {
     fun repeatedTextDoesNotChangeTheSelectedBoundary() {
         val rows = outline("user" to "u1", "assistant" to "a1", "user" to "u2", "assistant" to "a2")
         val journal = listOf(user("u1"), assistant("a1"), user("u2"), assistant("a2"))
-        assertEquals(journal.take(2), ConversationBranchBoundary.resolve(rows, journal, emptyRole, "a1"))
-        assertEquals(journal, ConversationBranchBoundary.resolve(rows, journal, emptyRole, "a2"))
+        assertEquals(journal.take(2), ConversationBranchBoundary.resolve(rows, journal, "a1"))
+        assertEquals(journal, ConversationBranchBoundary.resolve(rows, journal, "a2"))
     }
 
     @Test
@@ -65,7 +62,7 @@ class ConversationBranchBoundaryTest {
             listOf(user("u"), assistant("a"), call(), result()),
             listOf(user("u"), call().copy(messageId = "a", content = "仍在调用工具")),
         )) assertThrows(ConversationBranchUnavailable::class.java) {
-            ConversationBranchBoundary.resolve(rows, journal, emptyRole, "a")
+            ConversationBranchBoundary.resolve(rows, journal, "a")
         }
     }
 
@@ -74,13 +71,13 @@ class ConversationBranchBoundaryTest {
         val rows = outline("user" to "u1", "assistant" to "a1", "user" to "u2", "assistant" to "a2")
         val journal = listOf(user(""), assistant(""), user(""), assistant(""))
         assertThrows(ConversationBranchUnavailable::class.java) {
-            ConversationBranchBoundary.resolve(rows, journal, emptyRole, "a1")
+            ConversationBranchBoundary.resolve(rows, journal, "a1")
         }
         assertThrows(ConversationBranchUnavailable::class.java) {
-            ConversationBranchBoundary.resolve(rows, journal.drop(2), emptyRole, "a1")
+            ConversationBranchBoundary.resolve(rows, journal.drop(2), "a1")
         }
         assertThrows(ConversationBranchUnavailable::class.java) {
-            ConversationBranchBoundary.resolve(rows, journal.toMutableList().apply { this[0] = user("wrong-user") }, emptyRole, "a1")
+            ConversationBranchBoundary.resolve(rows, journal.toMutableList().apply { this[0] = user("wrong-user") }, "a1")
         }
     }
 
@@ -90,15 +87,15 @@ class ConversationBranchBoundaryTest {
         val summary = ConversationMessage("assistant", "未来内容", contextSummary = true,
             compactedUserTurns = 1, summaryThroughUserTurn = 2)
         assertThrows(ConversationBranchUnavailable::class.java) {
-            ConversationBranchBoundary.resolve(rows, listOf(summary, user("u2"), assistant("a2")), emptyRole, "a1")
+            ConversationBranchBoundary.resolve(rows, listOf(summary, user("u2"), assistant("a2")), "a1")
         }
         assertThrows(ConversationBranchUnavailable::class.java) {
-            ConversationBranchBoundary.resolve(rows, listOf(summary, assistant("a1")), emptyRole, "a1")
+            ConversationBranchBoundary.resolve(rows, listOf(summary, assistant("a1")), "a1")
         }
-        assertNull(ConversationBranchBoundary.resolveOrNull(rows, listOf(summary, user("u2"), assistant("a2")), emptyRole, "a1"))
+        assertNull(ConversationBranchBoundary.resolveOrNull(rows, listOf(summary, user("u2"), assistant("a2")), "a1"))
         assertEquals(
             listOf(summary, user("u2"), assistant("a2")),
-            ConversationBranchBoundary.resolveOrNull(rows, listOf(summary, user("u2"), assistant("a2")), emptyRole, "a2"),
+            ConversationBranchBoundary.resolveOrNull(rows, listOf(summary, user("u2"), assistant("a2")), "a2"),
         )
     }
 
@@ -106,11 +103,11 @@ class ConversationBranchBoundaryTest {
     fun greetingAndRemappedBlockIdsRemainBranchable() {
         val greeting = "greeting-source"
         assertEquals(listOf(assistant(greeting)), ConversationBranchBoundary.resolve(
-            outline("assistant" to greeting), listOf(assistant(greeting)), emptyRole, greeting))
+            outline("assistant" to greeting), listOf(assistant(greeting)),  greeting))
         val transcriptId = ConversationBranchBoundary.remapId("child", "assistant-r-1")
         val blockId = ConversationBranchBoundary.remapId("child", "assistant-r-1-0")
         val journal = listOf(assistant(transcriptId))
-        assertEquals(journal, ConversationBranchBoundary.resolve(outline("assistant" to blockId), journal, emptyRole, blockId))
+        assertEquals(journal, ConversationBranchBoundary.resolve(outline("assistant" to blockId), journal,  blockId))
         assertEquals("greeting-child-source", ConversationBranchBoundary.remapId("child", greeting))
     }
 

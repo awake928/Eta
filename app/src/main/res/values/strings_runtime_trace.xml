@@ -443,11 +443,6 @@
     <string name="trace_personal_arg_append_memory">Append memory</string>
     <string name="trace_personal_arg_clear_memory">Clear memory</string>
     <string name="trace_personal_arg_update_memory">Update memory</string>
-    <string name="trace_personal_arg_search_story_memory">Search story memory</string>
-    <string name="trace_personal_arg_read_story_memory">Read story memory</string>
-    <string name="trace_personal_arg_append_story_memory">Append story memory</string>
-    <string name="trace_personal_arg_clear_story_memory">Clear story memory</string>
-    <string name="trace_personal_arg_update_story_memory">Update story memory</string>
     <string name="trace_personal_sms_code_read">Verification code read</string>
     <string name="trace_personal_sms_code_empty">No recent verification code found</string>
     <string name="trace_personal_item_read">Details read</string>
@@ -459,19 +454,9 @@
     <string name="trace_personal_memory_empty">No related memories found</string>
     <string name="trace_personal_memory_read_prefix">Read first part of memory</string>
     <string name="trace_personal_memory_read">Memory read</string>
-    <plurals name="trace_personal_story_found">
-        <item quantity="one">Found %1$d related story entry</item>
-        <item quantity="other">Found %1$d related story entries</item>
-    </plurals>
-    <string name="trace_personal_story_empty">No related story memories found</string>
-    <string name="trace_personal_story_read_prefix">Read first part of story memory</string>
-    <string name="trace_personal_story_read">Story memory read</string>
     <string name="trace_personal_memory_cleared">Memory cleared</string>
     <string name="trace_personal_memory_saved">Memory saved</string>
     <string name="trace_personal_memory_updated">Memory updated</string>
-    <string name="trace_personal_story_cleared">Story memory cleared</string>
-    <string name="trace_personal_story_saved">Story memory saved</string>
-    <string name="trace_personal_story_updated">Story memory updated</string>
 
     <plurals name="trace_personal_found_system_memories">
         <item quantity="one">Found %1$d system memory</item>
@@ -773,7 +758,6 @@
     <string name="runtime_err_fgs_start_failed">Unable to start the background execution service; return to Eta and try again</string>
     <string name="runtime_err_result_transfer_failed">Failed to transfer the full result. Saved history was not deleted; reopen the conversation to restore.</string>
     <string name="runtime_detail_gui_paused">Device control paused</string>
-    <string name="runtime_err_rewrite_roleplay_only">Only character conversations can rewrite character replies</string>
     <string name="runtime_err_rewrite_target_missing">Missing a valid target reply to rewrite</string>
     <string name="runtime_err_rewrite_target_not_found">The target reply does not exist or does not belong to the current conversation</string>
     <string name="runtime_err_bind_failed">Failed to bind to Agent Runtime service</string>

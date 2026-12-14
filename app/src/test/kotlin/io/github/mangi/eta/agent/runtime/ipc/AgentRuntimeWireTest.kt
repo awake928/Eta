@@ -26,10 +26,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import io.github.mangi.eta.agent.runtime.AgentRuntimeSession
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.archive.recoveryProjection
-import io.github.mangi.eta.agent.runtime.archive.replayProjection
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34, 36])
@@ -212,30 +210,16 @@ class AgentRuntimeWireTest {
     }
 
     @Test
-    fun replyRewriteTargetSurvivesRequestResultAndDrain() {
+    fun requestRejectsUnknownOperationInsteadOfStartingChat() {
         val request = AgentRuntimeWire.RunRequest(
-            runId = "rewrite-1", prompt = "原回复", images = emptyList(),
+            runId = "invalid-op", prompt = "任务", images = emptyList(),
             config = AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "test", model = "test", systemPrompt = "",
                 reasoningEffort = ReasoningEffort.OFF),
-            operation = AgentRuntimeWire.OP_REWRITE_REPLY, rewriteTargetMessageId = "assistant-1",
         )
-        assertEquals(request, AgentRuntimeWire.runRequestFromBundle(AgentRuntimeWire.toLegacyBundle(request)))
-        val result = AgentRuntimeWire.RunResult("rewrite-1", true, "新回复", operation = AgentRuntimeWire.OP_REWRITE_REPLY,
-            rewriteTargetMessageId = "assistant-1")
-        assertEquals(result, AgentRuntimeWire.runResultFromBundle(AgentRuntimeWire.toBundle(result)))
-        val completed = AgentRuntimeWire.CompletedRun(
-            AgentRuntimeWire.EntryHandoff("rewrite-1", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, "conversation"), result, 1,
-        )
-        val drained = AgentRuntimeWire.completedRunsFromBundle(AgentRuntimeWire.completedRunsToBundle(listOf(completed))).single()
-        assertEquals("assistant-1", drained.result.rewriteTargetMessageId)
-        assertEquals(AgentRuntimeWire.OP_REWRITE_REPLY, drained.result.operation)
-    }
-
-    @Test
-    fun replyRewriteDoesNotAcceptSteering() {
-        val session = AgentRuntimeSession("rewrite-1", operation = AgentRuntimeWire.OP_REWRITE_REPLY)
-        assertFalse(session.steer("额外请求"))
-        assertNull(session.steer("额外请求") { AgentEvent.UserSupplementReceived(1, "额外请求") })
+        val bundle = AgentRuntimeWire.toLegacyBundle(request).apply { putString("operation", "unknown") }
+        assertThrows(IllegalArgumentException::class.java) {
+            AgentRuntimeWire.runRequestFromBundle(bundle)
+        }
     }
 
     @Test
@@ -251,6 +235,7 @@ class AgentRuntimeWireTest {
             AgentRuntimeWire.EntryHandoff("compact-1", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, "conversation"), result, 1,
         )
         val drained = AgentRuntimeWire.completedRunsFromBundle(AgentRuntimeWire.completedRunsToBundle(listOf(completed))).single()
+        assertEquals(AgentRuntimeWire.OP_COMPACT, drained.result.operation)
         assertNull(drained.result.contextSnapshot)
         assertEquals("compact-1", drained.result.contextSnapshotRef)
         val event = AgentEvent.ContextCompaction(

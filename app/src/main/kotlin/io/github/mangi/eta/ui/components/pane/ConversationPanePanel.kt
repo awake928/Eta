@@ -118,7 +118,6 @@ import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import io.github.mangi.eta.ui.components.CharacterAvatar
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.color
@@ -180,14 +179,13 @@ internal fun ConversationPanePanel(
     onOpenTools: () -> Unit,
     onOpenSkills: () -> Unit,
     onOpenScheduledTasks: () -> Unit = {},
-    onOpenCharacters: () -> Unit,
     onOpenPermissions: () -> Unit,
     showEdgeBorder: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    // 兼容上层接口保留的跳转参数；角色、工具与 Skills 统一收口到设置页。
+    // 兼容上层接口保留的跳转参数；工具与 Skills 统一收口到设置页。
     @Suppress("UNUSED_VARIABLE")
-    val unusedEntries = activeModelLabel to (onOpenCharacters to (onOpenTools to onOpenSkills))
+    val unusedEntries = activeModelLabel to (onOpenTools to onOpenSkills)
     // state.conversations 已由 AgentAppState 按标题、预览与消息内容过滤。
     val query = state.searchQuery.trim()
     val isSearching = query.isNotBlank()
@@ -1279,11 +1277,6 @@ private fun ConversationHistoryRow(
     val titleColor = colors.onSurface
     val summaryColor = colors.onSurfaceVariantSummary
     val accentColor = colors.primary
-    val avatarBorderColor = if (isDark) {
-        Color.White.copy(alpha = 0.14f)
-    } else {
-        Color.Black.copy(alpha = 0.08f)
-    }
 
     Box(
         modifier = Modifier
@@ -1337,18 +1330,6 @@ private fun ConversationHistoryRow(
                 }
             }
 
-            if (conversation.characterName != null) {
-                CharacterAvatar(
-                    name = conversation.characterName,
-                    avatarPath = conversation.characterAvatarPath,
-                    size = ConversationPanelMetrics.CharacterAvatarSize,
-                    shape = CircleShape,
-                    borderWidth = 0.5.dp,
-                    borderColor = avatarBorderColor,
-                )
-                Spacer(Modifier.width(ConversationPanelMetrics.CharacterAvatarGap))
-            }
-
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -1363,12 +1344,8 @@ private fun ConversationHistoryRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // 标题与角色名相同（如尚未发起首轮对话的角色会话）时不再重复第二行。
-                val subtitle = listOfNotNull(
-                    conversation.characterName?.takeIf { it != title },
-                    conversation.projectName?.takeIf { showProjectBadge },
-                ).joinToString(" · ")
-                if (subtitle.isNotEmpty()) {
+                val subtitle = conversation.projectName
+                if (showProjectBadge && !subtitle.isNullOrEmpty()) {
                     Text(
                         text = subtitle,
                         style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),

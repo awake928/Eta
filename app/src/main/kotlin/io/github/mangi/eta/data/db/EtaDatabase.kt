@@ -23,14 +23,12 @@ import androidx.room.migration.Migration
         RuntimeInFlightEventEntity::class,
         SkillRegistryEntity::class,
         McpServerEntity::class,
-        CharacterEntity::class,
-        UserPersonaEntity::class,
         ScheduledTaskEntity::class,
         ScheduledTaskRunEntity::class,
         ProjectEntity::class,
         SubagentSessionEntity::class,
     ],
-    version = 36,
+    version = 37,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -39,7 +37,6 @@ internal abstract class EtaDatabase : RoomDatabase() {
     abstract fun runtimeRunDao(): RuntimeRunDao
     abstract fun skillDao(): SkillDao
     abstract fun mcpServerDao(): McpServerDao
-    abstract fun characterDao(): CharacterDao
     abstract fun scheduledTaskDao(): ScheduledTaskDao
     abstract fun projectDao(): ProjectDao
     abstract fun subagentSessionDao(): SubagentSessionDao
@@ -86,6 +83,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_33_34,
                         MIGRATION_34_35,
                         MIGRATION_35_36,
+                        MIGRATION_36_37,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -316,6 +314,51 @@ internal abstract class EtaDatabase : RoomDatabase() {
             createSubagentCleanup(database)
         }
 
+        /**
+         * 酒馆与角色扮演功能下线：清除角色卡、用户人设相关表、长文本与消息修订列。
+         * 已有角色会话保留为普通对话，只丢弃角色设定与逐条回复修订。
+         */
+        internal val MIGRATION_36_37 = Migration(36, 37) { database ->
+            database.execSQL(
+                "DELETE FROM agent_text_chunks WHERE owner_table IN ('roleplay_characters', 'roleplay_user_persona')"
+            )
+            database.execSQL("DELETE FROM agent_text_chunks WHERE owner_table = 'conversations' AND field IN ('roleplay', 'revisions')")
+            listOf("roleplay_characters", "roleplay_user_persona").forEach { table ->
+                database.execSQL("DROP TRIGGER IF EXISTS ${table}_text_cleanup")
+                database.execSQL("DROP TABLE IF EXISTS $table")
+            }
+            dropColumn(database, "conversations", "roleplay_json")
+            dropColumn(database, "conversations", "revisions_json")
+            listOf("runtime_results", "runtime_archive_runs", "runtime_inflight_runs").forEach { table ->
+                dropColumn(database, table, "rewrite_target_message_id")
+            }
+        }
+
+        private fun dropColumn(
+            database: androidx.sqlite.db.SupportSQLiteDatabase,
+            table: String,
+            column: String,
+        ) {
+            if (!hasColumn(database, table, column)) return
+            database.execSQL("ALTER TABLE $table DROP COLUMN $column")
+        }
+
+        private fun hasColumn(
+            database: androidx.sqlite.db.SupportSQLiteDatabase,
+            table: String,
+            column: String,
+        ): Boolean = database.query("PRAGMA table_info($table)").use { cursor ->
+            val nameIndex = cursor.getColumnIndex("name")
+            var found = false
+            while (cursor.moveToNext()) {
+                if (nameIndex >= 0 && cursor.getString(nameIndex) == column) {
+                    found = true
+                    break
+                }
+            }
+            found
+        }
+
         private fun createSubagentCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {
             if (!hasTable(database, "subagent_sessions")) return
             database.execSQL(
@@ -335,9 +378,6 @@ internal abstract class EtaDatabase : RoomDatabase() {
                 "runtime_inflight_runs" to "run_id", "conversation_context_checkpoints" to "conversation_id",
                 "conversation_messages" to "id", "conversations" to "id",
                 "mcp_servers" to "id")
-                .plus(if (database.version >= 21 || hasTable(database, "roleplay_characters")) {
-                    mapOf("roleplay_characters" to "id", "roleplay_user_persona" to "id")
-                } else emptyMap())
                 .plus(if (database.version >= 36 || hasTable(database, "subagent_sessions")) {
                     mapOf("subagent_sessions" to "id")
                 } else emptyMap())

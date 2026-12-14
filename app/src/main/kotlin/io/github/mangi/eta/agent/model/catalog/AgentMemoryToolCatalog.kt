@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /** 声明持久记忆的有界读取与原子局部更新工具。 */
 internal object AgentMemoryToolCatalog {
-    fun appendTo(tools: JSONArray, writable: Boolean = true) {
+    fun appendTo(tools: JSONArray) {
         tools
             .put(
                 AgentToolSchema.function(
@@ -42,7 +42,6 @@ internal object AgentMemoryToolCatalog {
                         ),
                 ),
             )
-        if (!writable) return
         tools
             .put(
                 AgentToolSchema.function(

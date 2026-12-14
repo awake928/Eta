@@ -220,10 +220,6 @@
 
   <!-- General UI & misc -->
   <string name="ui_misc_route_subagents">Subagents</string>
-  <string name="ui_misc_route_character_detail">Character details</string>
-  <string name="ui_misc_route_character_editor">Edit character</string>
-  <string name="ui_misc_route_character_persona">My persona</string>
-  <string name="ui_misc_route_character_memory">Story memory</string>
   <string name="ui_misc_backup_stop_active_runs">Stop running agent tasks first</string>
   <string name="ui_misc_backup_runtime_unavailable">Could not verify Agent Runtime status. Please try again later</string>
   <string name="ui_misc_backup_wait_persistence">Wait for conversations to finish saving</string>
@@ -233,8 +229,6 @@
   <string name="ui_misc_compaction_stopped">Context compaction stopped</string>
   <string name="ui_misc_compaction_failed">Context compaction failed</string>
   <string name="ui_misc_scheduled_task_default_title">Scheduled task</string>
-  <string name="ui_misc_character_save_failed">Could not save character conversation settings</string>
-  <string name="ui_misc_character_prepare_failed">Could not load or save character settings. Please try again.</string>
   <string name="ui_misc_scheduled_run_no_conversation">No conversation record available for this run</string>
   <string name="ui_misc_got_it">Got it</string>
   <string name="ui_misc_tool_set_clipboard_desc">Write text to the system clipboard for pasting long text or special characters.</string>
@@ -259,10 +253,6 @@
   <string name="ui_misc_tool_personal_activity_desc">Read app usage statistics, recent apps, health summary, recent location, and device environment.</string>
   <string name="ui_misc_tool_read_credentials">Credentials &amp; OTP</string>
   <string name="ui_misc_tool_read_credentials_desc">Extract recent SMS verification codes and read saved Wi-Fi passwords.</string>
-  <string name="ui_misc_tool_character_memory_get">Read story memory</string>
-  <string name="ui_misc_tool_character_memory_get_desc">Character chats only. Read long-term story events and relationships for the current character.</string>
-  <string name="ui_misc_tool_character_memory_write">Update story memory</string>
-  <string name="ui_misc_tool_character_memory_write_desc">Character chats only. Update the current character’s story memory without writing to MEMORY.md.</string>
   <string name="ui_misc_perm_calendar_title">Calendar</string>
   <string name="ui_misc_perm_calendar_summary">Read, create, and edit events and reminders</string>
   <string name="ui_misc_perm_action_authorize">Grant</string>

@@ -8,14 +8,12 @@ import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ProviderAuthModes
 
-/** 校验只保留标识与角色关联所需的消息类型，正文和检查点逐条读取后释放。 */
+/** 校验只保留记录 ID 和消息顺序，正文和检查点逐条读取后释放。 */
 internal object EtaBackupValidation {
     suspend fun validate(staged: EtaBackupJsonStreams.StagedDocument): EtaBackupSummary {
         val header = staged.header
         validateHeader(header)
         val conversationIds = mutableSetOf<String>()
-        val revisionConversationIds = mutableSetOf<String>()
-        val bindingIds = mutableSetOf<String>()
         try {
             staged.conversations { row ->
                 if (row.id.isBlank() || !conversationIds.add(row.id)) {
@@ -26,8 +24,6 @@ internal object EtaBackupValidation {
                         ),
                     )
                 }
-                if (row.revisionsJson.isNotBlank()) revisionConversationIds += row.id
-                CharacterBackupTransfer.validateBindings(listOf(row)).forEach { bindingIds += it.characterId }
             }
             if (header.conversationState != null && header.conversationState.selectedConversationId !in conversationIds) {
                 throw EtaBackupException(
@@ -39,7 +35,6 @@ internal object EtaBackupValidation {
             }
             val messageIds = mutableSetOf<String>()
             val messagePositions = mutableSetOf<Pair<String, Int>>()
-            val revisionMessageTypes = mutableMapOf<String, MutableMap<String, String>>()
             var messageCount = 0
             staged.messages { row ->
                 if (row.conversationId !in conversationIds) {
@@ -66,13 +61,7 @@ internal object EtaBackupValidation {
                         ),
                     )
                 }
-                if (row.conversationId in revisionConversationIds) {
-                    revisionMessageTypes.getOrPut(row.conversationId) { mutableMapOf() }[row.id] = row.type
-                }
                 messageCount++
-            }
-            staged.conversations { row ->
-                CharacterBackupTransfer.validateRevisions(row, revisionMessageTypes[row.id].orEmpty())
             }
             val checkpointIds = mutableSetOf<String>()
             staged.checkpoints { row ->
@@ -93,22 +82,20 @@ internal object EtaBackupValidation {
                     )
                 }
             }
-            header.roleplay?.let { CharacterBackupTransfer.validate(it, bindingIds) }
             return EtaBackupSummary(
                 providerCount = header.providers.size,
                 modelCount = header.providers.sumOf { it.models.size },
                 conversationCount = conversationIds.size,
                 messageCount = messageCount,
                 memoryBytes = header.memoryMd.toByteArray(Charsets.UTF_8).size,
-                characterCount = header.roleplay?.characters?.size ?: 0,
                 projectCount = header.projects.size,
             )
         } catch (failure: IllegalArgumentException) {
             if (failure is EtaBackupException) throw failure
             throw EtaBackupException(
                 AppStrings.get(
-                    R.string.backup_err_invalid_records_or_characters,
-                    "备份中的记录或角色数据无效",
+                    R.string.backup_err_invalid_records,
+                    "备份中的记录无效",
                 ),
                 failure,
             )
@@ -144,8 +131,8 @@ internal object EtaBackupValidation {
         ) {
             throw EtaBackupException(
                 AppStrings.get(
-                    R.string.backup_err_invalid_records_or_characters,
-                    "备份中的记录或角色数据无效",
+                    R.string.backup_err_invalid_records,
+                    "备份中的记录无效",
                 ),
             )
         }
@@ -195,8 +182,8 @@ internal object EtaBackupValidation {
             ) {
                 throw EtaBackupException(
                     AppStrings.get(
-                        R.string.backup_err_invalid_records_or_characters,
-                        "备份中的记录或角色数据无效",
+                        R.string.backup_err_invalid_records,
+                        "备份中的记录无效",
                     ),
                 )
             }

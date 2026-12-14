@@ -9,7 +9,6 @@ import android.app.ActivityOptions
 import android.app.PendingIntent
 import io.github.mangi.eta.ui.MainActivity
 import io.github.mangi.eta.ui.conversationHandoffStartMode
-import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -28,7 +27,6 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import io.github.mangi.eta.R
-import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.media.AgentImageCodec
 import io.github.mangi.eta.agent.overlay.AgentHapticFeedback
@@ -479,7 +477,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 AndroidAgentLogger.debug { "Agent runtime request rejected: code=${admission.code}" }
                 sendResultTo(replyTo, AgentRuntimeWire.RunResult(
                     request.runId, false, "", admission.message,
-                    operation = request.operation, rewriteTargetMessageId = request.rewriteTargetMessageId,
+                    operation = request.operation,
                 ))
                 return null
             }
@@ -522,7 +520,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         run.releaseIncoming()
         val result = AgentRuntimeWire.RunResult(
             run.runId, false, "", message,
-            operation = run.request.operation, rewriteTargetMessageId = run.request.rewriteTargetMessageId,
+            operation = run.request.operation,
         )
         dispatchResultIo {
             run.session.complete(result) {

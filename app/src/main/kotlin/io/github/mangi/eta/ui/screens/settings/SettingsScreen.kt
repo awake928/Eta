@@ -502,12 +502,6 @@ private fun SettingsPageContent(
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Subagents),
                 )
                 ArrowPreference(
-                    title = stringResource(R.string.conversation_dock_characters),
-                    summary = stringResource(R.string.settings_characters_summary),
-                    onClick = { onNavigate(AppRoute.Characters) },
-                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Characters),
-                )
-                ArrowPreference(
                     title = stringResource(R.string.route_scheduled_tasks),
                     onClick = { onNavigate(AppRoute.ScheduledTasks) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.ScheduledTasks),
@@ -833,13 +827,6 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     -> AppRoute.McpServers
 
     AppRoute.Subagents -> AppRoute.Subagents
-
-    AppRoute.Characters,
-    is AppRoute.CharacterDetail,
-    is AppRoute.CharacterEditor,
-    AppRoute.CharacterPersona,
-    is AppRoute.CharacterMemory,
-    -> AppRoute.Characters
 
     AppRoute.ScheduledTasks,
     is AppRoute.ScheduledTaskDetail,

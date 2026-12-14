@@ -10,7 +10,6 @@ import io.github.mangi.eta.agent.device.AgentFileReferenceGateway
 import io.github.mangi.eta.agent.media.AgentImageCodec
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferenceKind
-import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
 import io.github.mangi.eta.agent.runtime.AgentConversationIdentity
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.IncomingShareRequest
@@ -162,7 +161,6 @@ internal class AgentAttachmentController(
     fun acceptSharedContent(request: IncomingShareRequest) {
         val home = currentHomeState()
         val canReuseCurrentDraft = home.isConversationLoaded &&
-            home.roleplay == null &&
             selectedConversationId()?.startsWith(AgentConversationIdentity.EXTERNAL_ARCHIVE_PREFIX) != true &&
             home.messages.isEmpty() &&
             !home.hasEarlierMessages &&

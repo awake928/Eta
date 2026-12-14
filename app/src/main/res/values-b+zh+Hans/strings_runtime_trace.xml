@@ -417,11 +417,6 @@
     <string name="trace_personal_arg_append_memory">追加记忆</string>
     <string name="trace_personal_arg_clear_memory">清空记忆</string>
     <string name="trace_personal_arg_update_memory">更新记忆</string>
-    <string name="trace_personal_arg_search_story_memory">检索剧情记忆</string>
-    <string name="trace_personal_arg_read_story_memory">读取剧情记忆</string>
-    <string name="trace_personal_arg_append_story_memory">追加剧情记忆</string>
-    <string name="trace_personal_arg_clear_story_memory">清空剧情记忆</string>
-    <string name="trace_personal_arg_update_story_memory">更新剧情记忆</string>
     <string name="trace_personal_sms_code_read">已读取验证码</string>
     <string name="trace_personal_sms_code_empty">未收到最新验证码</string>
     <string name="trace_personal_item_read">已读取详情</string>
@@ -432,18 +427,9 @@
     <string name="trace_personal_memory_empty">未找到相关记忆</string>
     <string name="trace_personal_memory_read_prefix">已读取前段记忆</string>
     <string name="trace_personal_memory_read">已读取记忆</string>
-    <plurals name="trace_personal_story_found">
-        <item quantity="other">找到 %1$d 条相关剧情</item>
-    </plurals>
-    <string name="trace_personal_story_empty">未找到相关剧情</string>
-    <string name="trace_personal_story_read_prefix">已读取前段剧情记忆</string>
-    <string name="trace_personal_story_read">已读取剧情记忆</string>
     <string name="trace_personal_memory_cleared">已清空记忆</string>
     <string name="trace_personal_memory_saved">已保存记忆</string>
     <string name="trace_personal_memory_updated">已更新记忆</string>
-    <string name="trace_personal_story_cleared">已清空剧情记忆</string>
-    <string name="trace_personal_story_saved">已保存剧情记忆</string>
-    <string name="trace_personal_story_updated">已更新剧情记忆</string>
 
     <plurals name="trace_personal_found_system_memories">
         <item quantity="other">找到 %1$d 条系统记忆</item>
@@ -714,7 +700,6 @@
     <string name="runtime_err_fgs_start_failed">无法启动后台执行服务，请返回 Eta 后重试</string>
     <string name="runtime_err_result_transfer_failed">完整结果传输失败，已保存的历史未删除。请重新打开会话恢复。</string>
     <string name="runtime_detail_gui_paused">手机操作已暂停</string>
-    <string name="runtime_err_rewrite_roleplay_only">只有角色会话可以改写角色回复</string>
     <string name="runtime_err_rewrite_target_missing">缺少有效的角色回复目标</string>
     <string name="runtime_err_rewrite_target_not_found">角色回复目标不存在或不属于当前会话</string>
     <string name="runtime_err_bind_failed">Agent Runtime 服务绑定失败</string>

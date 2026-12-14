@@ -165,7 +165,6 @@ class TabletAdaptiveLayoutTest {
                         onOpenModelProviders = {},
                         onOpenTools = {},
                         onOpenSkills = {},
-                        onOpenCharacters = {},
                         onOpenPermissions = {},
                         dockedExpanded = dockedExpanded,
                         onToggleDocked = { dockedExpanded = !dockedExpanded },

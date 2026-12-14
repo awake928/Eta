@@ -1,14 +1,9 @@
 package io.github.mangi.eta.ui.state
 
 import android.content.Context
-import android.util.JsonReader
-import android.util.JsonToken
 import androidx.room.withTransaction
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
-import io.github.mangi.eta.agent.roleplay.RoleplayBinding
-import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
-import io.github.mangi.eta.data.db.ConversationContextCheckpointEntity
 import io.github.mangi.eta.data.db.ConversationEntity
 import io.github.mangi.eta.data.db.ConversationMetadata
 import io.github.mangi.eta.data.db.ConversationDao
@@ -137,8 +132,6 @@ internal object AgentConversationStore {
                                     thinkingEnabled = state.reasoningEffort.enablesReasoning,
                                     reasoningEffort = state.reasoningEffort.wireValue,
                                     appliedRuntimeRunIdsJson = json.encodeToString(state.appliedRuntimeRunIds),
-                                    roleplayJson = state.roleplay?.let { json.encodeToString(it) }.orEmpty(),
-                                    revisionsJson = if (state.roleplay == null) "" else json.encodeToString(state.roleplayMessages),
                                     createdAt = stored[id]?.createdAt ?: state.updatedAt.takeIf { it != 0L } ?: System.currentTimeMillis(),
                                     updatedAt = state.updatedAt.takeIf { it != 0L } ?: System.currentTimeMillis(),
                                     modelId = state.modelId,
@@ -180,16 +173,6 @@ internal object AgentConversationStore {
                                     val row = state.messages[index].toEntityOrNull(id, state.messageStartIndex + index) ?: continue
                                     phase = "write_message"
                                     dao.insertMessages(listOf(row))
-                                }
-                            }
-                            if (state.roleplay != null && state.roleplayMessages.revisions != old?.roleplayMessages?.revisions) {
-                                val visibleIds = state.messages.mapTo(mutableSetOf()) { it.id }
-                                for ((messageId, revision) in state.roleplayMessages.revisions) {
-                                    if (messageId !in visibleIds && revision != old?.roleplayMessages?.revisions?.get(messageId)) {
-                                        phase = "write_offscreen_revision"
-                                        val updated = dao.updateMessageContent(id, messageId, revision.content)
-                                        check(updated || old == null) { "Roleplay revision message missing" }
-                                    }
                                 }
                             }
                         }
@@ -238,7 +221,6 @@ internal object AgentConversationStore {
         val projectIds = mutableMapOf<String, String>()
         conversations.forEach { conversation ->
             val effort = ReasoningEffort.fromWireValue(conversation.reasoningEffort) ?: ReasoningEffort.DEFAULT
-            val character = if (conversation.hasRoleplay) loadCharacterSummary(dao, conversation.id) else null
             states[conversation.id] = AgentChatHomeUiState(
                 messages = listOfNotNull(conversation.messageId?.let { messageId ->
                     ConversationMessageEntity(
@@ -249,8 +231,6 @@ internal object AgentConversationStore {
                 }),
                 input = "", isStreaming = false, thinkingEnabled = effort.enablesReasoning,
                 reasoningEffort = effort, modelId = conversation.modelId, isConversationLoaded = false,
-                conversationCharacterId = character?.id,
-                conversationCharacterName = character?.name, conversationCharacterAvatarPath = character?.avatarPath,
             )
             titles[conversation.id] = conversation.title.takeUnless { it == LEGACY_UNNAMED_TITLE }.orEmpty()
             updatedAt[conversation.id] = conversation.updatedAt
@@ -301,11 +281,7 @@ internal object AgentConversationStore {
             val history = if (checkpoint != null && checkpoint.historyJson == checkpoint.journalJson &&
                 !checkpoint.historyJson.startsWith(io.github.mangi.eta.data.db.ChunkedTextDao.REFERENCE_PREFIX)
             ) journal else decodeCheckpoint(dao, conversationId, "history", checkpoint?.historyJson)
-            val state = AgentChatHomeUiState(
-                roleplay = conversation.roleplayJson.takeIf(String::isNotBlank)?.let { json.decodeFromString<RoleplayBinding>(it) },
-                roleplayMessages = conversation.revisionsJson.takeIf(String::isNotBlank)?.let {
-                    json.decodeFromString<RoleplayMessageState>(it)
-                } ?: RoleplayMessageState(),
+            AgentChatHomeUiState(
                 journal = journal,
                 messages = page.messages,
                 history = history.ifEmpty { loadLegacyHistory(dao, conversationId) },
@@ -317,8 +293,6 @@ internal object AgentConversationStore {
                 messageStartIndex = page.startIndex,
                 hasEarlierMessages = page.hasEarlierMessages,
             )
-            RoleplayConversationReducer.decorate(state.copy(roleplayOriginalContents =
-                loadRoleplayMessageContents(dao, conversationId, RoleplayConversationReducer.requiredOriginalContentIds(state))))
         }
     }
 
@@ -332,21 +306,6 @@ internal object AgentConversationStore {
         loadEarlierMessages(context, conversationId, Int.MAX_VALUE)
 
     fun shouldReleaseEarlierMessages(messageCount: Int): Boolean = messageCount > MESSAGE_LOAD_PAGE_SIZE * 3
-
-    suspend fun loadRoleplayMessageContents(context: Context, conversationId: String, ids: Set<String>): Map<String, String> =
-        withContext(Dispatchers.IO) {
-            val database = EtaDatabase.get(context.applicationContext)
-            database.withTransaction { loadRoleplayMessageContents(database.conversationDao(), conversationId, ids) }
-        }
-
-    private suspend fun loadRoleplayMessageContents(dao: ConversationDao, conversationId: String, ids: Set<String>): Map<String, String> =
-        buildMap {
-            for (page in ids.chunked(MESSAGE_LOAD_PAGE_SIZE)) {
-                dao.messageContents(conversationId, page).forEach { row ->
-                    put(row.id, dao.restoreText("conversation_messages", row.id, "content", row.content))
-                }
-            }
-        }
 
     private suspend fun loadMessagePage(dao: ConversationDao, conversationId: String, before: Int): MessagePage {
         val rows = dao.messagesBefore(conversationId, before, MESSAGE_LOAD_PAGE_SIZE)
@@ -399,75 +358,9 @@ internal object AgentConversationStore {
             )
             else -> message
         } }),
-        history = emptyList(), journal = emptyList(), roleplay = null, roleplayMessages = RoleplayMessageState(),
+        history = emptyList(), journal = emptyList(),
         appliedRuntimeRunIds = emptyList(), isConversationLoaded = false, messageStartIndex = 0, hasEarlierMessages = false,
-        conversationCharacterId = state.roleplay?.characterId ?: state.conversationCharacterId,
-        conversationCharacterName = state.roleplay?.characterName ?: state.conversationCharacterName,
-        conversationCharacterAvatarPath = state.roleplay?.avatarPath ?: state.conversationCharacterAvatarPath,
-        roleplayOriginalContents = emptyMap(),
     )
-
-    suspend fun syncCharacterBindings(
-        context: Context,
-        conversationIds: Set<String>,
-        characterId: String,
-        cardSnapshotJson: String,
-        characterName: String,
-        avatarPath: String?,
-    ) {
-        if (conversationIds.isEmpty()) return
-        val appContext = context.applicationContext
-        saveMutex.withLock {
-            withContext(Dispatchers.IO) {
-                val database = EtaDatabase.get(appContext)
-                val dao = database.conversationDao()
-                database.withTransaction {
-                    for (conversationId in conversationIds) {
-                        val raw = dao.roleplayJson(conversationId)?.takeIf(String::isNotBlank) ?: continue
-                        val binding = json.decodeFromString<RoleplayBinding>(raw)
-                        if (binding.characterId != characterId) continue
-                        val updated = binding.copy(
-                            cardSnapshotJson = cardSnapshotJson,
-                            characterName = characterName,
-                            avatarPath = avatarPath,
-                        )
-                        if (updated != binding) {
-                            dao.updateRoleplayJson(conversationId, json.encodeToString(updated))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private data class CharacterSummary(
-        val id: String?,
-        val name: String?,
-        val avatarPath: String?,
-    )
-
-    private suspend fun loadCharacterSummary(dao: ConversationDao, conversationId: String): CharacterSummary? {
-        val stored = dao.roleplayJsonRow(conversationId)?.takeIf { it.isNotBlank() } ?: return null
-        return dao.openTextStream("conversations", conversationId, "roleplay", stored).use { stream ->
-            JsonReader(stream.reader(Charsets.UTF_8)).use { reader ->
-                var id: String? = null
-                var name: String? = null
-                var avatarPath: String? = null
-                reader.beginObject()
-                while (reader.hasNext()) {
-                    when (reader.nextName()) {
-                        "characterId" -> id = reader.nextString()
-                        "characterName" -> name = reader.nextString()
-                        "avatarPath" -> if (reader.peek() == JsonToken.NULL) reader.nextNull() else avatarPath = reader.nextString()
-                        else -> reader.skipValue()
-                    }
-                }
-                reader.endObject()
-                check(reader.peek() == JsonToken.END_DOCUMENT) { "Invalid roleplay payload trailing data" }
-                CharacterSummary(id = id, name = name, avatarPath = avatarPath)
-            }
-        }
-    }
 
     private fun decodeCheckpoint(dao: ConversationDao, conversationId: String, field: String, stored: String?): List<AgentModelClient.ConversationMessage> {
         if (stored.isNullOrBlank()) return emptyList()

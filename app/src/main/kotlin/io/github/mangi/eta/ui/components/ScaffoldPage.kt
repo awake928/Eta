@@ -49,7 +49,6 @@ fun ScaffoldPage(
     overlay: @Composable () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     scrollBehavior: ScrollBehavior = MiuixScrollBehavior(),
-    compactTitle: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
@@ -69,7 +68,7 @@ fun ScaffoldPage(
     val isContentScrolled by remember(listState) {
         derivedStateOf { listState.canScrollBackward }
     }
-    val expandable = !compactTitle && !rememberIsWideScreen()
+    val expandable = !rememberIsWideScreen()
     val scrollState = scrollBehavior.state
     val isTopBarGlassActive by remember(listState, scrollState) {
         derivedStateOf {

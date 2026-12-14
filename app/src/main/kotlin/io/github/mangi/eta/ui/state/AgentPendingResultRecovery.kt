@@ -26,9 +26,6 @@ internal object AgentPendingResultRecovery {
         promptSupplement: AgentUiHandoffPayload.Supplement? = null,
         supplements: List<AgentUiHandoffPayload.Supplement>,
     ): Outcome {
-        if (result.operation == AgentRuntimeWire.OP_REWRITE_REPLY || runId in state.roleplayMessages.pendingRewrites) {
-            return Outcome(RoleplayConversationReducer.applyRewrite(state, runId, result), runId in state.appliedRuntimeRunIds)
-        }
         val stateWithSupplements = state.copy(messages = mergeSupplements(
             runId, listOfNotNull(promptSupplement) + supplements, state.messages,
         ))
@@ -118,7 +115,7 @@ internal object AgentPendingResultRecovery {
                 history = history.state.history,
                 appliedRuntimeRunIds = history.state.appliedRuntimeRunIds,
                 isStreaming = false,
-            ).let { RoleplayConversationReducer.linkRun(it, runId) },
+            ),
             alreadyApplied = false,
         )
     }

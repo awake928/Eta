@@ -102,13 +102,12 @@ class ConversationPanePanelTest {
                         runStatus = "思考中",
                     ),
                     ConversationSummaryUi(
-                        id = "conv-role",
+                        id = "conv-coffee",
                         title = "清晨咖啡馆",
                         preview = "早安",
                         timeLabel = "昨天",
                         updatedAtMillis = 1_000L,
                         mode = ConversationModeUi.Chat,
-                        characterName = "林岚",
                     ),
                 ),
                 selectedConversationId = "conv-today",
@@ -151,7 +150,6 @@ class ConversationPanePanelTest {
                         onOpenTools = {},
                         onOpenSkills = {},
                         onOpenScheduledTasks = { scheduledTasksClicks++ },
-                        onOpenCharacters = {},
                         onOpenPermissions = { permissionsClicks++ },
                         activeModelLabel = "claude-sonnet-4",
                         hasPermissionAttention = hasPermissionAttention,
@@ -296,7 +294,6 @@ class ConversationPanePanelTest {
                         onOpenModelProviders = {},
                         onOpenTools = {},
                         onOpenSkills = {},
-                        onOpenCharacters = {},
                         onOpenPermissions = {},
                     ) {
                         Box(Modifier.fillMaxSize())
@@ -317,96 +314,6 @@ class ConversationPanePanelTest {
                 "Empty state hint should be shown: $emptyTexts",
                 emptyTexts.any { it == activity.getString(R.string.conversation_empty_hint) },
             )
-        } finally {
-            recomposer.cancel()
-            recomposeScope.cancel()
-            ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
-            controller.pause().stop().destroy()
-            ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
-        }
-    }
-
-    @Test
-    fun roleplayConversationRowRendersNonZeroAvatarInSelectedAndUnselectedStates() {
-        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
-        val activity = controller.get()
-        val frameClock = BroadcastFrameClock()
-        val recomposeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + frameClock)
-        val recomposer = Recomposer(recomposeScope.coroutineContext)
-        var selectedId by mutableStateOf<String?>("conv-other")
-        val conversations = listOf(
-            ConversationSummaryUi(
-                id = "conv-other",
-                title = "普通会话",
-                preview = "你好",
-                timeLabel = "今天",
-                updatedAtMillis = System.currentTimeMillis(),
-                mode = ConversationModeUi.Chat,
-            ),
-            ConversationSummaryUi(
-                id = "conv-role",
-                title = "清晨咖啡馆",
-                preview = "早安",
-                timeLabel = "今天",
-                updatedAtMillis = System.currentTimeMillis() - 1_000L,
-                mode = ConversationModeUi.Chat,
-                characterName = "林岚",
-            ),
-        )
-
-        try {
-            mountWithDeterministicRecomposer(activity, recomposeScope, recomposer) {
-                AgentAppTheme(
-                    appearance = AppearanceSettings(themeMode = AppearanceThemeMode.LIGHT),
-                ) {
-                    ConversationSidePaneScaffold(
-                        state = ConversationPaneUiState(
-                            conversations = conversations,
-                            selectedConversationId = selectedId,
-                            searchQuery = "",
-                        ),
-                        visible = true,
-                        backHandlerEnabled = true,
-                        onOpen = {},
-                        onDismiss = {},
-                        onSearchChange = {},
-                        onNewConversation = {},
-                        onConversationSelected = {},
-                        onConversationTogglePin = {},
-                        onConversationRename = {},
-                        onConversationExport = {},
-                        onConversationDelete = {},
-                        onOpenSettings = {},
-                        onOpenModelProviders = {},
-                        onOpenTools = {},
-                        onOpenSkills = {},
-                        onOpenCharacters = {},
-                        onOpenPermissions = {},
-                    ) {
-                        Box(Modifier.fillMaxSize())
-                    }
-                }
-            }
-
-            for (selection in listOf("conv-other", "conv-role")) {
-                selectedId = selection
-                pumpFrames(activity, frameClock)
-                val avatarNode = collectSemanticsNodes(activity.window.decorView, unmerged = true)
-                    .firstOrNull { node ->
-                        node.config.getOrNull(SemanticsProperties.Text)
-                            .orEmpty()
-                            .any { it.text == "林" }
-                    }
-                assertTrue(
-                    "Expected monogram avatar node for selection=$selection",
-                    avatarNode != null,
-                )
-                val bounds = avatarNode!!.boundsInWindow
-                assertTrue(
-                    "Expected non-zero avatar bounds for selection=$selection, got $bounds",
-                    bounds.width > 0f && bounds.height > 0f,
-                )
-            }
         } finally {
             recomposer.cancel()
             recomposeScope.cancel()
@@ -464,7 +371,6 @@ class ConversationPanePanelTest {
                         onOpenModelProviders = {},
                         onOpenTools = {},
                         onOpenSkills = {},
-                        onOpenCharacters = {},
                         onOpenPermissions = { permissionsClicks++ },
                         activeModelLabel = "claude-sonnet-4",
                         hasPermissionAttention = false,
@@ -599,7 +505,6 @@ class ConversationPanePanelTest {
                         onOpenModelProviders = {},
                         onOpenTools = {},
                         onOpenSkills = {},
-                        onOpenCharacters = {},
                         onOpenPermissions = {},
                     ) {
                         Box(Modifier.fillMaxSize())
@@ -735,7 +640,6 @@ class ConversationPanePanelTest {
                         onOpenModelProviders = {},
                         onOpenTools = {},
                         onOpenSkills = {},
-                        onOpenCharacters = {},
                         onOpenPermissions = {},
                     ) {
                         Box(Modifier.fillMaxSize())
@@ -856,7 +760,7 @@ class ConversationPanePanelTest {
         }
     }
 
-    private fun collectSemanticsNodes(root: View, unmerged: Boolean = false): List<SemanticsNode> {
+    private fun collectSemanticsNodes(root: View): List<SemanticsNode> {
         val result = mutableListOf<SemanticsNode>()
         fun visitView(view: View) {
             if (view is AbstractComposeView) {
@@ -865,9 +769,8 @@ class ConversationPanePanelTest {
                     runCatching {
                         val ownerField = child.javaClass.getMethod("getSemanticsOwner")
                         val semanticsOwner = ownerField.invoke(child)
-                        val rootMethod = if (unmerged) "getUnmergedRootSemanticsNode" else "getRootSemanticsNode"
                         val rootNode = semanticsOwner.javaClass
-                            .getMethod(rootMethod)
+                            .getMethod("getRootSemanticsNode")
                             .invoke(semanticsOwner) as SemanticsNode
                         fun collect(node: SemanticsNode) {
                             result.add(node)

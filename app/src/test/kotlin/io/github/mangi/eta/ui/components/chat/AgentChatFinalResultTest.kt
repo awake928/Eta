@@ -145,12 +145,11 @@ class AgentChatFinalResultTest {
     }
 
     @Test
-    fun compactionAndRoleplayRewriteNoticesDoNotStealFinalResultActions() {
+    fun compactionNoticeDoesNotStealFinalResultActions() {
         val messages = listOf(
             UserMessageUi(id = "user-1", content = "你好"),
             AgentMessageUi(id = "agent-1", content = "正常回答"),
             SystemNoticeMessageUi(id = "compaction-1", code = SystemNoticeCode.ContextCompaction),
-            SystemNoticeMessageUi(id = "rewrite-result-run1", code = SystemNoticeCode.RuntimeFailed, detail = "改写失败"),
         )
 
         assertEquals(setOf("agent-1"), resolveFinalResultMessageIds(messages, isStreaming = false))

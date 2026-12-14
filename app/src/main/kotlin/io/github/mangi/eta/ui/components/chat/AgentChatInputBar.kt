@@ -116,7 +116,6 @@ import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
-import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.color
@@ -149,7 +148,6 @@ internal fun AgentChatInputBar(
     focusInputOnSync: Boolean = true,
     isEditingMessage: Boolean,
     editHasLaterTurns: Boolean,
-    preserveFollowingMessages: Boolean,
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
@@ -313,9 +311,7 @@ internal fun AgentChatInputBar(
             exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
         ) {
             Text(
-                text = if (preserveFollowingMessages) {
-                    stringResource(R.string.chat_edit_preserve_following)
-                } else if (editHasLaterTurns) {
+                text = if (editHasLaterTurns) {
                     stringResource(R.string.chat_edit_replace_later)
                 } else {
                     stringResource(R.string.chat_edit_replace_message)
@@ -404,7 +400,6 @@ internal fun AgentChatInputBar(
                         lineHeight = 22.sp,
                         lineHeightStyle = EditorialLineHeightStyle,
                     )
-                    val character = LocalRoleplayChat.current
                     if (textFieldState.text.isBlank()) {
                         val hintColor by animateColorAsState(
                             targetValue = when {
@@ -420,10 +415,6 @@ internal fun AgentChatInputBar(
                                 isHoldingSpeech && holdCancelling ->
                                     stringResource(R.string.speech_hold_release_to_cancel)
                                 isHoldingSpeech -> stringResource(R.string.voice_release_to_send)
-                                // 角色对话的占位文字跟随角色，避免“交给 Eta”打断沉浸感。
-                                character != null && isStreaming ->
-                                    stringResource(R.string.chat_character_typing, character.characterName)
-                                character != null -> stringResource(R.string.chat_character_input_hint, character.characterName)
                                 isStreaming -> stringResource(R.string.chat_eta_working)
                                 !placeholderOverride.isNullOrBlank() -> placeholderOverride
                                 else -> stringResource(R.string.chat_input_hint)
@@ -613,11 +604,9 @@ internal fun AgentChatInputBar(
                                                 MiuixIcons.Symbol.Send
                                             },
                                         ),
-                                        contentDescription = when {
-                                            stopIcon -> stringResource(R.string.chat_stop)
-                                            isEditingMessage && preserveFollowingMessages -> stringResource(R.string.chat_save_message)
-                                            else -> stringResource(R.string.chat_send)
-                                        },
+                                        contentDescription = stringResource(
+                                            if (stopIcon) R.string.chat_stop else R.string.chat_send,
+                                        ),
                                         modifier = Modifier.size(if (stopIcon) 15.dp else 17.dp),
                                         tint = when {
                                             stopIcon -> MiuixTheme.colorScheme.surface

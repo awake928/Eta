@@ -428,7 +428,7 @@
   <string name="ui_environmental_status_5b32a1">環境狀態</string>
   <string name="ui_user_skills_748e7f">使用者安裝</string>
   <string name="ui_long_press_the_power_button_1958d0">電源鍵長按</string>
-  <string name="ui_leave_blank_to_use_the_default_mobile_agent_prompt_w_21e7c8">你可以在這裡告訴 AI 如何與你交流、需要遵循哪些要求，也可以留空。使用角色卡時，會改用角色卡的提示詞。</string>
+  <string name="ui_leave_blank_to_use_the_default_mobile_agent_prompt_w_21e7c8">你可以在這裡告訴 AI 如何與你交流、需要遵循哪些要求，也可以留空。</string>
   <string name="ui_knew_cb63c6">知道了</string>
   <string name="ui_remove_image_089db3">移除圖片</string>
   <string name="ui_remove_file_reference_04bbfc">移除檔案參照</string>
@@ -1317,16 +1317,10 @@
   <string name="speech_credentials_lost">語音憑據無法解密，請重新填寫並儲存</string>
   <string name="speech_save_retry">請重試</string>
   <string name="system_notice_model_retry">模型請求重試</string>
-  <string name="chat_edit_character_reply">編輯角色回覆</string>
-  <string name="chat_previous_candidate">上一則候選回覆</string>
-  <string name="chat_next_candidate">下一則候選回覆</string>
   <string name="chat_image_attachment">圖片附件</string>
   <string name="chat_view_image">查看圖片</string>
   <string name="reasoning_chip_off">思考</string>
   <string name="reasoning_chip_default">深度思考</string>
-  <string name="chat_edit_preserve_following">儲存後原位更新這則訊息，並保留後續對話</string>
-  <string name="chat_save_message">儲存訊息</string>
-  <string name="chat_character_story_start">故事從這裡開始</string>
   <string name="tool_details_expand">展開工具詳情</string>
   <string name="tool_details_collapse">收合工具詳情</string>
   <string name="shared_folders_picker_no_subfolders">此處沒有子資料夾</string>
@@ -1334,8 +1328,6 @@
   <string name="memory_mode_preview">預覽</string>
   <string name="memory_mode_edit">編輯</string>
   <string name="memory_discard">放棄</string>
-  <string name="chat_character_input_hint">對%1$s說點什麼…</string>
-  <string name="chat_character_typing">%1$s 正在回覆…</string>
   <string name="web_tools_settings_title">網頁搜尋與讀取</string>
   <string name="web_tools_configure_action">設定服務</string>
   <string name="image_gen_settings_title">AI 生圖</string>
@@ -1382,7 +1374,6 @@
   <string name="conversation_branch_title">%1$s · 分支</string>
   <string name="conversation_branch_unavailable">無法從此處分支：僅支援上下文完整且工具呼叫已結束的輪次。</string>
   <string name="conversation_branch_failed">建立分支失敗，原對話已保留，請重試。</string>
-  <string name="conversation_dock_characters">角色扮演</string>
   <string name="conversation_empty_hint">點按右上角按鈕即可開始新對話</string>
   <string name="conversation_model_unconfigured">未設定</string>
   <string name="conversation_permission_attention">權限待處理</string>
@@ -1473,7 +1464,6 @@
   <string name="settings_skills_summary">依需求載入的 SOP 與工作流程指南</string>
   <string name="settings_mcp_servers_summary">連接外部工具與開放本機 MCP 服務</string>
   <string name="settings_subagents_summary">獨立上下文的平行委派、模型與執行上限</string>
-  <string name="settings_characters_summary">相容酒館生態，支援角色卡與世界書</string>
   <string name="settings_virtual_display_summary">在離屏虛擬顯示中執行 GUI 自動化，不打斷前景</string>
   <string name="settings_auto_default_assistant_summary">保持所選目標（Eta 或 Gemini）為預設助理，防止被重設</string>
   <string name="settings_enforce_accessibility_summary">防止系統背景回收或自動關閉無障礙服務</string>

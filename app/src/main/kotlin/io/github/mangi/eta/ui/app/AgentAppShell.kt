@@ -42,7 +42,6 @@ import io.github.mangi.eta.ui.components.AgentTopBarChatHeader
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.pane.ConversationSidePaneScaffold
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
-import io.github.mangi.eta.ui.components.RoleplayChatUi
 import io.github.mangi.eta.ui.components.TopBarBackButton
 import io.github.mangi.eta.ui.components.TopBarBackdrop
 import io.github.mangi.eta.ui.components.TopLayer
@@ -126,18 +125,15 @@ internal fun AgentAppShell(
     onOpenTools: () -> Unit,
     onOpenSkills: () -> Unit,
     onOpenScheduledTasks: () -> Unit = {},
-    onOpenCharacters: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenModelProviders: () -> Unit,
     modifier: Modifier = Modifier,
     homeTitle: String? = null,
-    homeCharacter: RoleplayChatUi? = null,
     homeModelPickerState: AgentModelPickerUiState? = null,
     isHomeStreaming: Boolean = false,
     hasPermissionAttention: Boolean = false,
     onHomeModelSelected: (String) -> Unit = {},
-    onOpenCharacter: () -> Unit = {},
     onHomeNewConversationInContext: (() -> Unit)? = null,
     onEditCurrentProject: (() -> Unit)? = null,
     isDockedPaneExpanded: Boolean = true,
@@ -181,11 +177,9 @@ internal fun AgentAppShell(
                         onOpenTerminal = onOpenTerminal,
                         onOpenBrowser = onOpenBrowser,
                         homeTitle = homeTitle,
-                        homeCharacter = homeCharacter,
                         homeModelPickerState = homeModelPickerState,
                         isHomeStreaming = isHomeStreaming,
                         onHomeModelSelected = onHomeModelSelected,
-                        onOpenCharacter = onOpenCharacter,
                         onEditCurrentProject = onEditCurrentProject,
                     )
                 }
@@ -237,7 +231,6 @@ internal fun AgentAppShell(
                 onOpenTools = onOpenTools,
                 onOpenSkills = onOpenSkills,
                 onOpenScheduledTasks = onOpenScheduledTasks,
-                onOpenCharacters = onOpenCharacters,
                 onOpenPermissions = onOpenPermissions,
                 activeModelLabel = homeModelPickerState?.selectedModel?.displayName,
                 hasPermissionAttention = hasPermissionAttention,
@@ -275,11 +268,9 @@ private fun AgentTopBar(
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     homeTitle: String?,
-    homeCharacter: RoleplayChatUi?,
     homeModelPickerState: AgentModelPickerUiState?,
     isHomeStreaming: Boolean,
     onHomeModelSelected: (String) -> Unit,
-    onOpenCharacter: () -> Unit,
     onEditCurrentProject: (() -> Unit)? = null,
 ) {
     val isHome = route is AppRoute.Home
@@ -296,11 +287,9 @@ private fun AgentTopBar(
         ) {
             AgentTopBarChatHeader(
                 conversationTitle = homeTitle,
-                character = homeCharacter,
                 state = homeModelPickerState,
                 isStreaming = isHomeStreaming,
                 onModelSelected = onHomeModelSelected,
-                onOpenCharacter = onOpenCharacter,
             )
         }
         return
@@ -544,11 +533,6 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.Subagents -> stringResource(R.string.ui_misc_route_subagents)
     is AppRoute.ConversationTitleSettings -> stringResource(R.string.conversation_title_settings_title)
     is AppRoute.AssistantOverlaySettings -> stringResource(R.string.assistant_overlay_settings_title)
-    is AppRoute.Characters -> stringResource(R.string.conversation_dock_characters)
-    is AppRoute.CharacterDetail -> stringResource(R.string.ui_misc_route_character_detail)
-    is AppRoute.CharacterEditor -> stringResource(R.string.ui_misc_route_character_editor)
-    is AppRoute.CharacterPersona -> stringResource(R.string.ui_misc_route_character_persona)
-    is AppRoute.CharacterMemory -> stringResource(R.string.ui_misc_route_character_memory)
     is AppRoute.Permissions -> stringResource(R.string.route_permissions)
     is AppRoute.SystemEnhance -> stringResource(R.string.route_system_enhancements)
     is AppRoute.Settings -> stringResource(R.string.route_settings)

@@ -73,7 +73,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -114,7 +113,6 @@ import top.yukonga.miuix.kmp.basic.TooltipDefaults
 import top.yukonga.miuix.kmp.basic.rememberTooltipState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Ai
-import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Delete
@@ -290,7 +288,6 @@ internal fun ChatMessageItem(
     onDeleteMessage: (String) -> Unit = {},
     onRegenerateMessage: (String) -> Unit = {},
     onBranchMessage: (String) -> Unit = {},
-    onSelectReplyCandidate: (String, Int) -> Unit = { _, _ -> },
     onEditGeneratedImage: ((String) -> Unit)? = null,
 ) {
     when (message) {
@@ -315,8 +312,6 @@ internal fun ChatMessageItem(
             messageActionsEnabled = messageActionsEnabled,
             onDelete = { onDeleteMessage(message.id) },
             onRegenerate = { onRegenerateMessage(message.id) },
-            onEdit = { onEditMessage(message.id) },
-            onSelectCandidate = { onSelectReplyCandidate(message.id, it) },
             modifier = modifier,
         )
         is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
@@ -799,8 +794,6 @@ private fun AgentMessageBlock(
     messageActionsEnabled: Boolean,
     onDelete: () -> Unit,
     onRegenerate: () -> Unit,
-    onEdit: () -> Unit = {},
-    onSelectCandidate: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     @Suppress("DEPRECATION")
@@ -933,19 +926,6 @@ private fun AgentMessageBlock(
                 )
                 if (allowSpeech) SpeechReadAloudButton(message.id, message.content)
                 if (showMessageActions) {
-                    if (message.characterEditable) {
-                        TooltipBox(
-                            text = stringResource(R.string.chat_edit_character_reply),
-                            enabled = messageActionsEnabled,
-                        ) {
-                            AnswerActionButton(
-                                icon = ChatActionIcons.Edit,
-                                contentDescription = stringResource(R.string.chat_edit_character_reply),
-                                onClick = onEdit,
-                                enabled = messageActionsEnabled,
-                            )
-                        }
-                    }
                     TooltipBox(text = regenerateTooltip, enabled = messageActionsEnabled) {
                         AnswerActionButton(
                             icon = ChatActionIcons.Refresh,
@@ -976,15 +956,6 @@ private fun AgentMessageBlock(
                         TurnStatsPill(
                             usage = message.usage,
                             modifier = Modifier.padding(start = 4.dp),
-                        )
-                    }
-                    if (message.characterEditable && message.candidateCount > 1) {
-                        Spacer(Modifier.weight(1f))
-                        CandidateSwitcher(
-                            selected = message.selectedCandidate,
-                            count = message.candidateCount,
-                            enabled = messageActionsEnabled,
-                            onSelect = onSelectCandidate,
                         )
                     }
                 }
@@ -1025,28 +996,6 @@ internal fun AnswerActionButton(
 }
 
 @Composable
-internal fun AnswerActionButton(
-    icon: VariableSymbol,
-    contentDescription: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    tint: Color? = null,
-) {
-    AnswerActionButtonSlot(
-        onClick = onClick,
-        enabled = enabled,
-        tint = tint,
-    ) { resolvedTint ->
-        Icon(
-            painter = rememberSymbolPainter(icon),
-            contentDescription = contentDescription,
-            modifier = Modifier.size(16.dp),
-            tint = resolvedTint,
-        )
-    }
-}
-
-@Composable
 private fun AnswerActionButtonSlot(
     onClick: () -> Unit,
     enabled: Boolean,
@@ -1072,44 +1021,6 @@ private fun AnswerActionButtonSlot(
         contentAlignment = Alignment.Center,
     ) {
         icon(resolvedTint)
-    }
-}
-
-@Composable
-private fun CandidateSwitcher(
-    selected: Int,
-    count: Int,
-    enabled: Boolean,
-    onSelect: (Int) -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 2.dp),
-    ) {
-        AnswerActionButton(
-            icon = MiuixIcons.Symbol.ChevronBackward,
-            contentDescription = stringResource(R.string.chat_previous_candidate),
-            onClick = { onSelect(selected - 1) },
-            enabled = enabled && selected > 0,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-        Text(
-            text = "${selected + 1}/$count",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(min = 28.dp),
-        )
-        AnswerActionButton(
-            icon = MiuixIcons.Symbol.ChevronForward,
-            contentDescription = stringResource(R.string.chat_next_candidate),
-            onClick = { onSelect(selected + 1) },
-            enabled = enabled && selected < count - 1,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
     }
 }
 

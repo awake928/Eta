@@ -95,6 +95,48 @@ class EtaBackupStreamingTest {
     }
 
     @Test
+    fun legacyMetadataIsIgnoredWithoutLosingConversationData() = runBlocking {
+        // 旧字段的内容即使无法按旧模型解码，也不能阻止读取其后的正常记录。
+        val bytes = """{
+            "format":"eta-backup","schemaVersion":4,"exportedAt":0,
+            "roleplay":{"characters":[{"id":"old"}],"assets":[{"memoryMd":"discard","avatarBase64":"invalid"}]},
+            "conversations":[
+                {"id":"a","title":"旧会话","thinkingEnabled":false,"roleplayJson":"not-json",
+                 "revisionsJson":"${"x".repeat(128 * 1024)}","createdAt":1,"updatedAt":2,"projectId":"p"},
+                {"id":"b","title":"普通会话","thinkingEnabled":true,"createdAt":3,"updatedAt":4}
+            ],
+            "messages":[
+                {"id":"m1","conversationId":"a","sortIndex":0,"type":"assistant","content":"原回复"},
+                {"id":"m2","conversationId":"b","sortIndex":0,"type":"user","content":"新问题"}
+            ],
+            "projects":[{"id":"p","name":"项目","createdAt":1,"updatedAt":2}],
+            "conversationState":{"selectedConversationId":"a"},
+            "contextCheckpoints":[{"conversationId":"a","historyJson":"[]"}],
+            "memoryMd":"日常记忆"
+        }""".toByteArray()
+
+        val inspected = EtaBackupRepository.inspect(context, bytes.inputStream())
+        assertEquals(EtaBackupSummary(0, 0, 2, 2, "日常记忆".toByteArray().size, projectCount = 1), inspected)
+        assertEquals(inspected, EtaBackupRepository.import(context, bytes.inputStream()))
+        val database = EtaDatabase.get(context)
+        val dao = database.conversationDao()
+        assertEquals("项目", database.projectDao().projects().single().name)
+        assertEquals("p", dao.conversationProjectId("a"))
+        assertEquals("a", dao.state()?.selectedConversationId)
+        assertEquals("[]", dao.contextCheckpoint("a")?.historyJson)
+        assertEquals(mapOf("a" to "原回复", "b" to "新问题"), dao.messages().associate { it.conversationId to it.content })
+        assertEquals("日常记忆", AgentMemoryRepository.snapshot().content)
+
+        val output = ByteArrayOutputStream()
+        EtaBackupRepository.export(context, output)
+        val exported = output.toString(Charsets.UTF_8.name())
+        for (field in listOf("roleplay", "roleplayJson", "revisionsJson")) {
+            assertFalse(exported.contains("\"$field\":"))
+        }
+        assertCleanStaging()
+    }
+
+    @Test
     fun veryLargeMessageAndCheckpointFieldsArePreserved() = runBlocking {
         val dao = EtaDatabase.get(context).conversationDao()
         val text = "😀\n\"\\" + "x".repeat(17 * 1024 * 1024)
@@ -132,8 +174,15 @@ class EtaBackupStreamingTest {
             ),
         )
         val encoded = Json.encodeToString(document)
-        val invalid = listOf(encoded, encoded.dropLast(2), "$encoded {}",
-            """{"format":"eta-backup","format":"other","exportedAt":0}""")
+        val first = document.messages.first()
+        val invalid = listOf(
+            encoded,
+            Json.encodeToString(document.copy(messages = listOf(first, first.copy(sortIndex = 1)))),
+            Json.encodeToString(document.copy(messages = listOf(first, first.copy(id = "duplicate-position")))),
+            encoded.dropLast(2),
+            "$encoded {}",
+            """{"format":"eta-backup","format":"other","exportedAt":0}""",
+        )
         for (source in invalid) {
             var rejected = false
             try {

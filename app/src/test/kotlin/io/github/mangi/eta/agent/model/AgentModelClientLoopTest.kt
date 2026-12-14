@@ -572,6 +572,27 @@ class AgentModelClientLoopTest {
     }
 
     @Test
+    fun continuationPromptAndLaterSteeringKeepTheirUiSupplementIdentifiers() {
+        val controller = AgentRunController()
+        controller.steer("后一条补充")
+        val provider = ScriptedProvider(assistant(content = "完成补充", finishReason = "stop"))
+        val result = AgentModelClient.complete(
+            config = modelConfig(),
+            prompt = "最初续接",
+            operationId = "next",
+            initialUserMessageId = "user-next-supplement-7",
+            initialSupplementIndex = 7,
+            runController = controller,
+            provider = provider,
+            toolExecutor = { error("无需工具") },
+        )
+        val users = provider.requests.single().filterIsInstance<AgentMessage.User>()
+        assertEquals(listOf("user-next-supplement-7", "user-next-supplement-8"), users.map { it.messageId })
+        assertEquals("user-next-supplement-8", result.transcript.first().messageId)
+        assertEquals("assistant-next-1", result.transcript.last().messageId)
+    }
+
+    @Test
     fun steeringWaitsForWholeToolBatchWithoutCancellingResources() {
         val controller = AgentRunController()
         val cancelledResources = AtomicInteger(0)

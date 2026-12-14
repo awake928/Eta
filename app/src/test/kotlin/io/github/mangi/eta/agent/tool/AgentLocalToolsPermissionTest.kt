@@ -206,7 +206,7 @@ class AgentLocalToolsPermissionTest {
     }
 
     @Test
-    fun roleplayCannotWriteRealMemoryEvenWithAStaleToolDeclaration() {
+    fun readOnlySessionCannotWriteMemoryEvenWithAStaleToolDeclaration() {
         val tools = tools(memoryEnabled = { true }, memoryWritable = false)
         try {
             val result = tools.execute(AgentModelClient.ToolCall("write", "memory_write", "{}"))

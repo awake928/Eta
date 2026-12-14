@@ -26,7 +26,7 @@ class AdaptivePageLayoutTest {
         assertEquals(4, adaptiveGridColumnCount(availableWidth = 720.dp, minColumnWidth = 180.dp))
         assertEquals(4, adaptiveGridColumnCount(availableWidth = 1280.dp, minColumnWidth = 180.dp))
 
-        // 角色库卡片使用 176.dp 最小列宽，在 840.dp 最大内容列内稳定落入 4 列。
+        // 使用 176.dp 最小列宽，在 840.dp 最大内容列内稳定落入 4 列。
         assertEquals(2, adaptiveGridColumnCount(availableWidth = 350.dp, minColumnWidth = 176.dp))
         assertEquals(3, adaptiveGridColumnCount(availableWidth = 560.dp, minColumnWidth = 176.dp))
         assertEquals(4, adaptiveGridColumnCount(availableWidth = 840.dp, minColumnWidth = 176.dp))

@@ -16,10 +16,8 @@ internal class AgentContextCompactor(
     private val config: AgentModelClient.ModelConfig,
     private val provider: AgentProviderClient,
     private val controller: AgentRunController,
-    private val roleplay: Boolean = false,
     private val mainTools: List<AgentToolDefinition>? = null,
     private val mainSessionId: String? = null,
-    private val messageProjector: ((List<AgentMessage>) -> List<AgentMessage>)? = null,
     private val enableCacheReuse: Boolean = false,
     private val subagentsDigestProvider: (() -> String)? = null,
 ) {
@@ -90,7 +88,7 @@ internal class AgentContextCompactor(
 
         // 沿用当前会话前缀与工具目录发起摘要请求以复用缓存；不投影屏幕上下文与待消费截图。
         val mainPrefixMessages = if (enableCacheReuse) {
-            val rawPrefix = buildList {
+            buildList<AgentMessage> {
                 for (index in 0 until systemCount) {
                     add(stripScreenContext(messages[index]))
                 }
@@ -100,7 +98,6 @@ internal class AgentContextCompactor(
                     add(stripScreenContext(item))
                 }
             }
-            messageProjector?.invoke(rawPrefix) ?: rawPrefix
         } else {
             null
         }
@@ -109,7 +106,6 @@ internal class AgentContextCompactor(
             config = config,
             provider = provider,
             controller = controller,
-            roleplay = roleplay,
             mainPrefixMessages = mainPrefixMessages,
             mainTools = mainTools,
             mainSessionId = mainSessionId,

@@ -450,7 +450,7 @@
   <string name="ui_environmental_status_5b32a1">Environment status</string>
   <string name="ui_user_skills_748e7f">Installed by you</string>
   <string name="ui_long_press_the_power_button_1958d0">Long press the power button</string>
-  <string name="ui_leave_blank_to_use_the_default_mobile_agent_prompt_w_21e7c8">Tell the AI how you\'d like it to communicate and what instructions to follow, or leave this blank. When using a character card, its prompt is used instead.</string>
+  <string name="ui_leave_blank_to_use_the_default_mobile_agent_prompt_w_21e7c8">Tell the AI how you\'d like it to communicate and what instructions to follow, or leave this blank.</string>
   <string name="ui_knew_cb63c6">Got it</string>
   <string name="ui_remove_image_089db3">Remove image</string>
   <string name="ui_remove_file_reference_04bbfc">Remove file reference</string>
@@ -1367,16 +1367,10 @@
   <string name="tool_web_search_description">未使用 Provider 托管搜索时检索公开网页，返回标题、链接与摘要，可在网页工具服务中切换内置、DeepSeek 或自定义接口。</string>
   <string name="tool_fetch_url">读取网页正文</string>
   <string name="tool_fetch_url_description">读取网页正文并分页续读，支持内置静态抓取、DeepSeek 或自定义接口，失败时自动回退到本地静态抓取。</string>
-  <string name="chat_edit_character_reply">Edit character reply</string>
-  <string name="chat_previous_candidate">Previous candidate reply</string>
-  <string name="chat_next_candidate">Next candidate reply</string>
   <string name="chat_image_attachment">Image attachment</string>
   <string name="chat_view_image">View image</string>
   <string name="reasoning_chip_off">Think</string>
   <string name="reasoning_chip_default">Deep Think</string>
-  <string name="chat_edit_preserve_following">Saving updates this message in place and keeps the rest of the conversation</string>
-  <string name="chat_save_message">Save message</string>
-  <string name="chat_character_story_start">The story begins here</string>
   <string name="tool_details_expand">Expand tool details</string>
   <string name="tool_details_collapse">Collapse tool details</string>
   <string name="shared_folders_picker_no_subfolders">No subfolders here</string>
@@ -1384,8 +1378,6 @@
   <string name="memory_mode_preview">Preview</string>
   <string name="memory_mode_edit">Edit</string>
   <string name="memory_discard">Discard</string>
-  <string name="chat_character_input_hint">Say something to %1$s…</string>
-  <string name="chat_character_typing">%1$s is replying…</string>
   <string name="speech_tts_gemini">Gemini</string>
   <string name="speech_asr_mimo">MIMO · 语音识别</string>
   <string name="speech_tts_mimo">MIMO</string>
@@ -1510,7 +1502,6 @@
   <string name="conversation_branch_title">%1$s · Branch</string>
   <string name="conversation_branch_unavailable">Cannot branch here: only turns with complete context and finished tool calls are supported.</string>
   <string name="conversation_branch_failed">Could not create a branch. The original conversation has been kept. Please try again.</string>
-  <string name="conversation_dock_characters">Roleplay</string>
   <string name="conversation_empty_hint">Tap the new chat button above to start</string>
   <string name="conversation_model_unconfigured">Not set</string>
   <string name="conversation_permission_attention">Permissions need attention</string>
@@ -1601,7 +1592,6 @@
   <string name="settings_skills_summary">On-demand workflows and instructions</string>
   <string name="settings_mcp_servers_summary">External tool servers and local MCP host</string>
   <string name="settings_subagents_summary">Isolated-context delegation, model, and limits</string>
-  <string name="settings_characters_summary">Character cards and worldbooks (SillyTavern compatible)</string>
   <string name="settings_virtual_display_summary">Run GUI automation on an off-screen virtual display</string>
   <string name="settings_auto_default_assistant_summary">Keep the selected target (Eta or Gemini) as default assistant</string>
   <string name="settings_enforce_accessibility_summary">Prevent the system from disabling accessibility</string>

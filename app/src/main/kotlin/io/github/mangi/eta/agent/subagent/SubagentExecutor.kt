@@ -10,7 +10,6 @@ import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
 import io.github.mangi.eta.agent.model.provider.ProviderClientFactory
-import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
@@ -53,7 +52,6 @@ internal class SubagentExecutor(
     ) -> AgentModelClient.ToolExecutor,
     private val skillContext: SkillContext,
     private val memoryContext: AgentMemoryContext,
-    private val roleplayContext: RoleplayRunContext? = null,
     private val extraSystemContext: String = "",
     private val deviceProfile: AgentDeviceProfile? = null,
     private val additionalToolsProvider: () -> JSONArray,
@@ -316,7 +314,6 @@ internal class SubagentExecutor(
                 runController = childController,
                 skillContext = skillContext,
                 memoryContext = memoryContext,
-                roleplayContext = if (effectiveForked) roleplayContext else null,
                 additionalTools = additionalToolsProvider(),
                 executionContext = executionContext,
                 capabilitiesProvider = capabilitiesProvider,

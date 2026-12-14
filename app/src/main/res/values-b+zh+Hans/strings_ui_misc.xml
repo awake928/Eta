@@ -210,10 +210,6 @@
 
   <!-- General UI & misc -->
   <string name="ui_misc_route_subagents">Subagent</string>
-  <string name="ui_misc_route_character_detail">角色详情</string>
-  <string name="ui_misc_route_character_editor">编辑角色</string>
-  <string name="ui_misc_route_character_persona">我的人设</string>
-  <string name="ui_misc_route_character_memory">剧情记忆</string>
   <string name="ui_misc_backup_stop_active_runs">请先停止正在运行的 Agent 任务</string>
   <string name="ui_misc_backup_runtime_unavailable">无法确认 Agent Runtime 状态，请稍后重试</string>
   <string name="ui_misc_backup_wait_persistence">请等待会话保存完成</string>
@@ -223,8 +219,6 @@
   <string name="ui_misc_compaction_stopped">上下文压缩已停止</string>
   <string name="ui_misc_compaction_failed">上下文压缩失败</string>
   <string name="ui_misc_scheduled_task_default_title">定时任务</string>
-  <string name="ui_misc_character_save_failed">无法保存角色会话设定</string>
-  <string name="ui_misc_character_prepare_failed">无法读取或保存角色设定，请重试。</string>
   <string name="ui_misc_scheduled_run_no_conversation">该次运行暂无可查看的对话记录</string>
   <string name="ui_misc_got_it">知道了</string>
   <string name="ui_misc_tool_set_clipboard_desc">将文本写入系统剪贴板，便于后续粘贴长文本或特殊字符。</string>
@@ -249,10 +243,6 @@
   <string name="ui_misc_tool_personal_activity_desc">读取应用使用统计、最近应用、健康摘要、最近位置与设备环境状态。</string>
   <string name="ui_misc_tool_read_credentials">凭据与验证码</string>
   <string name="ui_misc_tool_read_credentials_desc">提取最近短信验证码或读取手机已保存的 Wi-Fi 密码。</string>
-  <string name="ui_misc_tool_character_memory_get">读取剧情记忆</string>
-  <string name="ui_misc_tool_character_memory_get_desc">仅角色会话可用，读取当前角色的长期剧情和关系。</string>
-  <string name="ui_misc_tool_character_memory_write">整理剧情记忆</string>
-  <string name="ui_misc_tool_character_memory_write_desc">仅角色会话可用，更新当前角色的剧情记忆，不写入现实 MEMORY.md。</string>
   <string name="ui_misc_perm_calendar_title">日历</string>
   <string name="ui_misc_perm_calendar_summary">读取、创建与修改日程和提醒</string>
   <string name="ui_misc_perm_action_authorize">授权</string>

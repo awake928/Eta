@@ -417,11 +417,6 @@
     <string name="trace_personal_arg_append_memory">追加記憶</string>
     <string name="trace_personal_arg_clear_memory">清空記憶</string>
     <string name="trace_personal_arg_update_memory">更新記憶</string>
-    <string name="trace_personal_arg_search_story_memory">檢索劇情記憶</string>
-    <string name="trace_personal_arg_read_story_memory">讀取劇情記憶</string>
-    <string name="trace_personal_arg_append_story_memory">追加劇情記憶</string>
-    <string name="trace_personal_arg_clear_story_memory">清空劇情記憶</string>
-    <string name="trace_personal_arg_update_story_memory">更新劇情記憶</string>
     <string name="trace_personal_sms_code_read">已讀取驗證碼</string>
     <string name="trace_personal_sms_code_empty">未收到最新驗證碼</string>
     <string name="trace_personal_item_read">已讀取詳情</string>
@@ -432,18 +427,9 @@
     <string name="trace_personal_memory_empty">未找到相關記憶</string>
     <string name="trace_personal_memory_read_prefix">已讀取前段記憶</string>
     <string name="trace_personal_memory_read">已讀取記憶</string>
-    <plurals name="trace_personal_story_found">
-        <item quantity="other">找到 %1$d 條相關劇情</item>
-    </plurals>
-    <string name="trace_personal_story_empty">未找到相關劇情</string>
-    <string name="trace_personal_story_read_prefix">已讀取前段劇情記憶</string>
-    <string name="trace_personal_story_read">已讀取劇情記憶</string>
     <string name="trace_personal_memory_cleared">已清空記憶</string>
     <string name="trace_personal_memory_saved">已儲存記憶</string>
     <string name="trace_personal_memory_updated">已更新記憶</string>
-    <string name="trace_personal_story_cleared">已清空劇情記憶</string>
-    <string name="trace_personal_story_saved">已儲存劇情記憶</string>
-    <string name="trace_personal_story_updated">已更新劇情記憶</string>
 
     <plurals name="trace_personal_found_system_memories">
         <item quantity="other">找到 %1$d 條系統記憶</item>
@@ -714,7 +700,6 @@
     <string name="runtime_err_fgs_start_failed">無法啟動背景執行服務，請返回 Eta 後重試</string>
     <string name="runtime_err_result_transfer_failed">完整結果傳輸失敗，已儲存的記錄未刪除。請重新開啟對話以還原。</string>
     <string name="runtime_detail_gui_paused">手機操作已暫停</string>
-    <string name="runtime_err_rewrite_roleplay_only">僅角色對話可改寫角色回覆</string>
     <string name="runtime_err_rewrite_target_missing">缺少有效的角色回覆目標</string>
     <string name="runtime_err_rewrite_target_not_found">角色回覆目標不存在或不屬於目前對話</string>
     <string name="runtime_err_bind_failed">Agent Runtime 服務繫結失敗</string>

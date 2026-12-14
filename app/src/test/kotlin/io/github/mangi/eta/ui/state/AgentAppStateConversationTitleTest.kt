@@ -10,9 +10,6 @@ import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
 import io.github.mangi.eta.agent.model.provider.openai.OpenAiChatCompletionsProvider
-import io.github.mangi.eta.agent.roleplay.CharacterCard
-import io.github.mangi.eta.agent.roleplay.CharacterCardCodec
-import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.config.Prefs
@@ -21,11 +18,9 @@ import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.ReasoningEffort
-import io.github.mangi.eta.data.repository.CharacterRepository
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
-import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -34,9 +29,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -66,7 +58,6 @@ class AgentAppStateConversationTitleTest {
         Prefs.localAgentPreferences()?.edit()?.clear()?.commit()
         SettingsDataStore.init(context)
         ProviderRepository.init(context)
-        CharacterRepository.initialize(context)
         seedProvider()
     }
 
@@ -79,9 +70,9 @@ class AgentAppStateConversationTitleTest {
     }
 
     @Test
-    fun roleplayConversationGeneratesTitleOnceAfterFirstTurnAndSupportsCharacterSearch() {
+    fun firstTurnGeneratesSearchableTitleOnlyOnce() {
         val generationCalls = AtomicInteger(0)
-        val generatedTitles = ArrayDeque(listOf("雨夜书店初遇", "不应被改写的标题"))
+        val generatedTitles = ArrayDeque(listOf("北半球星图推荐", "不应被改写的标题"))
         val state = AgentAppState(
             context = context,
             scope = scope,
@@ -89,44 +80,34 @@ class AgentAppStateConversationTitleTest {
         )
         awaitCondition { state.modelPickerState.selectedModel != null }
 
-        state.startCharacterConversation(
-            binding = sampleBinding(name = "莉莉丝"),
-            greeting = "雨声敲打着旧书店的玻璃门，你推门走了进来。",
-        )
+        assertEquals(null, state.currentConversationTitle)
+        state.sendCurrentMessage("请推荐几本适合初学者的星图")
         val conversationId = checkNotNull(state.conversationPaneState.selectedConversationId)
-        assertEquals("莉莉丝", state.currentConversationTitle)
-        assertEquals("莉莉丝", summaryFor(state, conversationId).characterName)
-
-        // 首轮发送后立即用首条消息摘要作为临时/回退标题，侧栏继续保留角色名。
-        state.sendCurrentMessage("我收起雨伞，问她有没有关于星图的手抄本")
-        assertEquals("我收起雨伞，问她有没有关于星图的手抄本", state.currentConversationTitle)
-        assertEquals("莉莉丝", summaryFor(state, conversationId).characterName)
+        assertEquals("请推荐几本适合初学者的星图", state.currentConversationTitle)
         awaitCondition { !state.homeState.isStreaming }
 
         // 首轮回复完成后生成主题标题。
-        state.maybeGenerateConversationTitle(conversationId, "柜台后的少女抬起头，取出一本泛黄的星图笔记本。")
-        awaitCondition { state.currentConversationTitle == "雨夜书店初遇" }
+        state.maybeGenerateConversationTitle(conversationId, "可以先从北半球星图入手。")
+        awaitCondition { state.currentConversationTitle == "北半球星图推荐" }
         assertEquals(1, generationCalls.get())
         val updatedSummary = summaryFor(state, conversationId)
-        assertEquals("雨夜书店初遇", updatedSummary.title)
-        assertEquals("莉莉丝", updatedSummary.characterName)
+        assertEquals("北半球星图推荐", updatedSummary.title)
 
-        // 标题变为主题后，按角色名搜索侧栏依然能命中该会话。
-        state.updateSearchQuery("莉莉丝")
+        state.updateSearchQuery("北半球")
         awaitCondition { state.conversationPaneState.conversations.any { it.id == conversationId } }
         state.updateSearchQuery("")
 
         // 后续轮次完成后不再改写标题。
-        state.sendCurrentMessage("我翻开第一页仔细查看里面的批注")
+        state.sendCurrentMessage("哪本适合在城市里使用")
         awaitCondition { !state.homeState.isStreaming }
-        state.maybeGenerateConversationTitle(conversationId, "书页边缘用银墨水写着一段关于钟楼的坐标。")
+        state.maybeGenerateConversationTitle(conversationId, "优先选择只标亮星的版本。")
         ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
         assertEquals(1, generationCalls.get())
-        assertEquals("雨夜书店初遇", state.currentConversationTitle)
+        assertEquals("北半球星图推荐", state.currentConversationTitle)
     }
 
     @Test
-    fun roleplayConversationRenamedBeforeFirstTurnIsNotOverwritten() {
+    fun manualRenameBeforeFirstReplyIsNotOverwritten() {
         val generationCalls = AtomicInteger(0)
         val state = AgentAppState(
             context = context,
@@ -135,20 +116,15 @@ class AgentAppStateConversationTitleTest {
         )
         awaitCondition { state.modelPickerState.selectedModel != null }
 
-        state.startCharacterConversation(
-            binding = sampleBinding(name = "艾塔"),
-            greeting = "晚上好，今天想聊什么？",
-        )
-        val conversationId = checkNotNull(state.conversationPaneState.selectedConversationId)
-        state.renameConversation(conversationId, "我的专属支线")
-
         state.sendCurrentMessage("先聊聊今天的计划")
+        val conversationId = checkNotNull(state.conversationPaneState.selectedConversationId)
+        state.renameConversation(conversationId, "我的今日计划")
         awaitCondition { !state.homeState.isStreaming }
         state.maybeGenerateConversationTitle(conversationId, "好的，我们从最重要的事项开始整理。")
         ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
 
         assertEquals(0, generationCalls.get())
-        assertEquals("我的专属支线", state.currentConversationTitle)
+        assertEquals("我的今日计划", state.currentConversationTitle)
     }
 
     @Test
@@ -162,13 +138,8 @@ class AgentAppStateConversationTitleTest {
         )
         awaitCondition { state.modelPickerState.selectedModel != null }
 
-        state.startCharacterConversation(
-            binding = sampleBinding(name = "赛琳"),
-            greeting = "欢迎来到天文台。",
-        )
-        val conversationId = checkNotNull(state.conversationPaneState.selectedConversationId)
-
         state.sendCurrentMessage("今晚能看到木星吗")
+        val conversationId = checkNotNull(state.conversationPaneState.selectedConversationId)
         awaitCondition { !state.homeState.isStreaming }
         state.maybeGenerateConversationTitle(conversationId, "今晚大气视宁度很好，木星的四颗伽利略卫星非常清晰。")
         awaitCondition { generationCalls.get() == 1 }
@@ -186,13 +157,10 @@ class AgentAppStateConversationTitleTest {
     }
 
     @Test
-    fun roleplayImageOnlyFirstTurnKeepsCharacterNameUntilRecoveryGeneratesTitle() {
+    fun imageOnlyFirstTurnCanGenerateTitleAfterRecovery() {
         val generationCalls = AtomicInteger(0)
-        val binding = sampleBinding(name = "米娅")
         val initialState = AgentChatHomeUiState(
-            roleplay = binding,
             messages = listOf(
-                AgentMessageUi(id = "greeting-1", content = "今天拍了什么照片？", characterEditable = true),
                 UserMessageUi(id = "user-1", content = "", images = listOf("data:image/jpeg;base64,AA==")),
             ),
             history = emptyList(),
@@ -206,7 +174,7 @@ class AgentAppStateConversationTitleTest {
         val snapshot = AgentConversationStore.Snapshot(
             selectedConversationId = "conv-img",
             conversationsById = mapOf("conv-img" to initialState),
-            titles = mapOf("conv-img" to "米娅"),
+            titles = mapOf("conv-img" to ""),
             updatedAt = mapOf("conv-img" to 1L),
         )
         val state = AgentAppState(
@@ -224,9 +192,7 @@ class AgentAppStateConversationTitleTest {
     @Test
     fun pagedConversationWithEarlierMessagesDoesNotRegenerateTitle() {
         val generationCalls = AtomicInteger(0)
-        val binding = sampleBinding(name = "诺亚")
         val pagedState = AgentChatHomeUiState(
-            roleplay = binding,
             messages = listOf(UserMessageUi(id = "user-last", content = "接下来去哪里")),
             history = emptyList(),
             journal = emptyList(),
@@ -258,159 +224,20 @@ class AgentAppStateConversationTitleTest {
     }
 
     @Test
-    fun characterRenameSyncsLoadedAndUnloadedConversationsImmediatelyAndPersists() {
-        val profile = runBlocking {
-            CharacterRepository.create(
-                CharacterCardCodec.create("莉莉丝").withEdits(description = "初始设定"),
-            )
-        }
-        val binding = runBlocking { CharacterRepository.binding(profile.id) }
-        val loadedThemed = AgentChatHomeUiState(
-            roleplay = binding,
-            messages = listOf(
-                UserMessageUi(id = "u-1", content = "我走进雨夜里的旧书店"),
-                AgentMessageUi(id = "a-1", content = "欢迎光临。"),
-            ),
-            history = emptyList(),
-            journal = emptyList(),
-            input = "",
-            isStreaming = false,
-            thinkingEnabled = false,
-            modelId = "model-1",
-        )
-        val unloadedDefault = AgentChatHomeUiState(
-            roleplay = binding,
-            messages = listOf(AgentMessageUi(id = "g-2", content = "你好呀", characterEditable = true)),
-            history = emptyList(),
-            journal = emptyList(),
-            input = "",
-            isStreaming = false,
-            thinkingEnabled = false,
-            modelId = "model-1",
-        )
-        val unloadedThemed = AgentChatHomeUiState(
-            roleplay = binding,
-            messages = listOf(
-                UserMessageUi(id = "u-3", content = "我们去钟楼看看"),
-                AgentMessageUi(id = "a-3", content = "好，跟紧我。"),
-            ),
-            history = emptyList(),
-            journal = emptyList(),
-            input = "",
-            isStreaming = false,
-            thinkingEnabled = false,
-            modelId = "model-1",
-        )
-        runBlocking {
-            AgentConversationStore.save(
-                context = context,
-                selectedConversationId = "conv-loaded",
-                conversationsById = mapOf(
-                    "conv-loaded" to loadedThemed,
-                    "conv-unloaded-default" to unloadedDefault,
-                    "conv-unloaded-themed" to unloadedThemed,
-                ),
-                titles = mapOf(
-                    "conv-loaded" to "雨夜书店初遇",
-                    "conv-unloaded-default" to "莉莉丝",
-                    "conv-unloaded-themed" to "旧城钟楼探秘",
-                ),
-                updatedAt = mapOf(
-                    "conv-loaded" to 3L,
-                    "conv-unloaded-default" to 2L,
-                    "conv-unloaded-themed" to 1L,
-                ),
-            )
-        }
-
-        val state = AgentAppState(context = context, scope = scope)
-        awaitCondition {
-            state.homeState.isConversationLoaded &&
-                state.homeState.roleplay?.characterName == "莉莉丝" &&
-                summaryFor(state, "conv-unloaded-themed").characterName == "莉莉丝"
-        }
-
-        runBlocking {
-            CharacterRepository.save(profile.copy(card = profile.card.withEdits(name = "月见")))
-        }
-
-        awaitCondition {
-            state.homeState.roleplay?.characterName == "月见" &&
-                summaryFor(state, "conv-loaded").characterName == "月见" &&
-                summaryFor(state, "conv-unloaded-default").characterName == "月见" &&
-                summaryFor(state, "conv-unloaded-themed").characterName == "月见"
-        }
-        assertEquals("雨夜书店初遇", state.currentConversationTitle)
-        assertEquals("雨夜书店初遇", summaryFor(state, "conv-loaded").title)
-        assertEquals("月见", summaryFor(state, "conv-unloaded-default").title)
-        assertEquals("旧城钟楼探秘", summaryFor(state, "conv-unloaded-themed").title)
-
-        state.updateSearchQuery("月见")
-        awaitCondition {
-            state.conversationPaneState.conversations.map { it.id }.toSet() ==
-                setOf("conv-loaded", "conv-unloaded-default", "conv-unloaded-themed")
-        }
-        state.updateSearchQuery("")
-
-        state.selectConversation("conv-unloaded-default")
-        awaitCondition {
-            state.conversationPaneState.selectedConversationId == "conv-unloaded-default" &&
-                state.homeState.isConversationLoaded
-        }
-        assertEquals("月见", state.homeState.roleplay?.characterName)
-        assertEquals("月见", state.currentConversationTitle)
-
-        state.selectConversation("conv-unloaded-themed")
-        awaitCondition {
-            state.conversationPaneState.selectedConversationId == "conv-unloaded-themed" &&
-                state.homeState.isConversationLoaded
-        }
-        assertEquals("月见", state.homeState.roleplay?.characterName)
-        assertEquals("旧城钟楼探秘", state.currentConversationTitle)
-
-        val reloaded = AgentConversationStore.load(context)
-        assertEquals("雨夜书店初遇", reloaded.titles["conv-loaded"])
-        assertEquals("月见", reloaded.titles["conv-unloaded-default"])
-        assertEquals("旧城钟楼探秘", reloaded.titles["conv-unloaded-themed"])
-        assertEquals("月见", reloaded.conversationsById["conv-loaded"]?.conversationCharacterName)
-        assertEquals("月见", reloaded.conversationsById["conv-unloaded-default"]?.conversationCharacterName)
-        assertEquals("月见", reloaded.conversationsById["conv-unloaded-themed"]?.roleplay?.characterName)
-    }
-
-    @Test
-    fun emptyRoleplayConversationExposesTitleForTopBar() {
+    fun creatingBlankConversationClearsPreviousTitleFromTopBar() {
         val state = AgentAppState(context = context, scope = scope)
         awaitCondition { state.modelPickerState.selectedModel != null }
 
-        state.startCharacterConversation(
-            binding = sampleBinding(name = "林溪"),
-            greeting = "",
-        )
-        val conversationId = checkNotNull(state.conversationPaneState.selectedConversationId)
-        assertEquals("林溪", state.currentConversationTitle)
+        state.sendCurrentMessage("整理待办事项")
+        awaitCondition { !state.homeState.isStreaming }
+        assertEquals("整理待办事项", state.currentConversationTitle)
 
-        state.renameConversation(conversationId, "平行线 A")
-        assertEquals("平行线 A", state.currentConversationTitle)
+        state.createConversation()
+        assertEquals(null, state.currentConversationTitle)
     }
 
     private fun summaryFor(state: AgentAppState, conversationId: String) =
         state.conversationPaneState.conversations.first { it.id == conversationId }
-
-    private fun sampleBinding(name: String): RoleplayBinding {
-        val card = CharacterCard(
-            JsonObject(
-                mapOf(
-                    "spec" to JsonPrimitive("chara_card_v2"),
-                    "data" to JsonObject(mapOf("name" to JsonPrimitive(name))),
-                ),
-            ),
-        )
-        return RoleplayBinding(
-            characterId = "char-$name",
-            cardSnapshotJson = CharacterCardCodec.encodeJson(card),
-            characterName = name,
-        )
-    }
 
     private fun fakeTitleGenerator(
         calls: AtomicInteger,

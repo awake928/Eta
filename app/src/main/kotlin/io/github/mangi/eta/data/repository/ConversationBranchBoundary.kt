@@ -1,7 +1,6 @@
 package io.github.mangi.eta.data.repository
 
 import io.github.mangi.eta.agent.model.provider.AgentModelClient.ConversationMessage
-import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
 import io.github.mangi.eta.data.model.ConversationBranchMessage
 import org.json.JSONArray
 
@@ -29,23 +28,19 @@ internal object ConversationBranchBoundary {
     fun resolve(
         messages: List<ConversationBranchMessage>,
         journal: List<ConversationMessage>,
-        roleplay: RoleplayMessageState,
         targetId: String,
-    ): List<ConversationMessage> = resolveOrNull(messages, journal, roleplay, targetId)
+    ): List<ConversationMessage> = resolveOrNull(messages, journal, targetId)
         ?: throw ConversationBranchUnavailable()
 
     fun resolveOrNull(
         messages: List<ConversationBranchMessage>,
         journal: List<ConversationMessage>,
-        roleplay: RoleplayMessageState,
         targetId: String,
     ): List<ConversationMessage>? {
         if (targetId !in eligibleMessageIds(messages)) return null
-        val transcriptId = roleplay.links[targetId]?.transcriptMessageId
         val matches = journal.withIndex().filter { (_, message) ->
             message.role == "assistant" && message.messageId.isNotBlank() &&
-                if (transcriptId != null) message.messageId == transcriptId
-                else targetId == message.messageId || targetId.startsWith("${message.messageId}-")
+                (targetId == message.messageId || targetId.startsWith("${message.messageId}-"))
         }
         val longest = matches.maxOfOrNull { it.value.messageId.length }
         val exact = matches.filter { it.value.messageId.length == longest }

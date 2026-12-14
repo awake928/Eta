@@ -591,19 +591,17 @@ class AgentContextCompactionTest {
     fun manualCompactionIncludesConversationHistoryInRunToolsMatchingChat() {
         assertTrue(AgentRuntimeRunExecutor.supportsHistoryTool(AgentRuntimeWire.OP_CHAT))
         assertTrue(AgentRuntimeRunExecutor.supportsHistoryTool(AgentRuntimeWire.OP_COMPACT))
-        assertFalse(AgentRuntimeRunExecutor.supportsHistoryTool(AgentRuntimeWire.OP_REWRITE_REPLY))
+        assertFalse(AgentRuntimeRunExecutor.supportsHistoryTool("unknown"))
 
         val chatAdditionalTools = AgentRuntimeRunExecutor.buildRunTools(
             mcpTools = JSONArray(),
             subagentAllowed = true,
             includeHistoryTool = AgentRuntimeRunExecutor.supportsHistoryTool(AgentRuntimeWire.OP_CHAT),
-            includeCharacterMemoryTools = false,
         )
         val compactAdditionalTools = AgentRuntimeRunExecutor.buildRunTools(
             mcpTools = JSONArray(),
             subagentAllowed = true,
             includeHistoryTool = AgentRuntimeRunExecutor.supportsHistoryTool(AgentRuntimeWire.OP_COMPACT),
-            includeCharacterMemoryTools = false,
         )
         assertEquals(chatAdditionalTools.toString(), compactAdditionalTools.toString())
 

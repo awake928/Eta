@@ -103,7 +103,7 @@
   <string name="backup_err_duplicate_message_order">备份中的消息顺序重复</string>
   <string name="backup_err_checkpoint_missing_conversation">备份中的上下文检查点缺少所属会话</string>
   <string name="backup_err_duplicate_checkpoint">备份中的上下文检查点重复</string>
-  <string name="backup_err_invalid_records_or_characters">备份中的记录或角色数据无效</string>
+  <string name="backup_err_invalid_records">备份中的记录无效</string>
   <string name="backup_err_not_eta_backup">这不是 Eta 备份文件</string>
   <string name="backup_err_unsupported_version">不支持的 Eta 备份版本：%1$d</string>
   <string name="backup_err_invalid_catalog_revision">备份中的模型目录版本无效</string>

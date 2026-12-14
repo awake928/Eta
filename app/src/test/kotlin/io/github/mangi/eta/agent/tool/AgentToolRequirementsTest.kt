@@ -2,7 +2,6 @@ package io.github.mangi.eta.agent.tool
 
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
-import io.github.mangi.eta.agent.roleplay.CharacterMemoryTools
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -15,7 +14,6 @@ class AgentToolRequirementsTest {
     @Test
     fun everyRegisteredToolHasExactlyOneRequirement() {
         val tools = catalog(root = true)
-            .also { CharacterMemoryTools.appendSchemas(it) }
             .also { ImageGenToolCatalog.appendTo(it) }
         val executionOnly = setOf("input_text", "replace_text", "clear_text", "paste_text") +
             AgentConsolidatedTools.legacyToolNames
@@ -26,8 +24,7 @@ class AgentToolRequirementsTest {
     }
 
     @Test
-    fun ordinaryCatalogDoesNotExposeCharacterMemoryTools() {
-        assertTrue(catalog(root = true).names().none { it in CharacterMemoryTools.NAMES })
+    fun ordinaryCatalogDoesNotExposeImageGenTools() {
         assertTrue(catalog(root = true).names().none { it in ImageGenToolCatalog.names })
     }
 

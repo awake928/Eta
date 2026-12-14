@@ -97,8 +97,6 @@ internal class ConversationSummaryProjector(
                     updatedAtMillis = updatedAt[id] ?: 0L,
                     mode = ConversationModeUi.Chat,
                     isPinned = id in pinnedIds,
-                    characterName = state.roleplay?.characterName ?: state.conversationCharacterName,
-                    characterAvatarPath = state.roleplay?.avatarPath ?: state.conversationCharacterAvatarPath,
                     projectId = projectIds[id],
                     projectName = projectIds[id]?.let(projectNames::get),
                     isActiveRun = state.isStreaming,
@@ -114,7 +112,6 @@ internal class ConversationSummaryProjector(
         contentMatchCache.keys.retainAll(conversationsById.keys)
         return summaries.filter { summary ->
             summary.title.contains(query, ignoreCase = true) ||
-                summary.characterName?.contains(query, ignoreCase = true) == true ||
                 summary.projectName?.contains(query, ignoreCase = true) == true ||
                 summary.preview.contains(query, ignoreCase = true) ||
                 summary.id in persistedSearchMatches ||

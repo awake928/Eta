@@ -216,28 +216,6 @@ internal object ChatActionIcons {
         }
     }
 
-    val Edit: ImageVector by lazy {
-        icon("ChatEdit") {
-            path(
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = STROKE,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(8.5f, 2.5f)
-                horizontalLineTo(4.0f)
-                quadTo(2.2f, 2.5f, 2.2f, 4.3f)
-                verticalLineTo(12.0f)
-                quadTo(2.2f, 13.8f, 4.0f, 13.8f)
-                horizontalLineTo(11.7f)
-                quadTo(13.5f, 13.8f, 13.5f, 12.0f)
-                verticalLineTo(7.8f)
-                moveTo(7.6f, 8.4f)
-                lineTo(13.8f, 2.2f)
-            }
-        }
-    }
-
     val Gauge: ImageVector by lazy {
         icon("ChatGauge") {
             // 仪表盘外弧（从左下 135° 顺时针到右下 45°）

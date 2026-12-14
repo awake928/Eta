@@ -43,7 +43,6 @@ internal object AgentContinuationBuilder {
         return request.copy(
             runId = newRunId,
             operation = AgentRuntimeWire.OP_CHAT,
-            rewriteTargetMessageId = null,
             modelSessionId = request.effectiveModelSessionId,
             prompt = supplement,
             images = emptyList(),

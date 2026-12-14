@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -54,7 +53,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -121,9 +119,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlin.math.exp
 import kotlin.math.min
-import io.github.mangi.eta.ui.components.CharacterAvatar
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
-import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.ModelBrandMark
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.color
@@ -175,7 +171,6 @@ internal fun AgentChatBody(
     onDeleteMessage: (String) -> Unit,
     onRegenerateMessage: (String) -> Unit,
     onBranchMessage: (String) -> Unit,
-    onSelectReplyCandidate: (String, Int) -> Unit,
     onSuggestionClick: (String) -> Unit,
     onRunTraceClick: () -> Unit,
     onOpenBrowser: () -> Unit,
@@ -194,10 +189,10 @@ internal fun AgentChatBody(
     inputPlaceholderOverride: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    val visibleMessages = remember(messages, messageEdit?.targetMessageId, messageEdit?.preserveFollowingMessages) {
+    val visibleMessages = remember(messages, messageEdit?.targetMessageId) {
         AgentConversationRevisionReducer.visibleMessagesForEdit(
             messages = messages,
-            targetMessageId = messageEdit?.takeUnless { it.preserveFollowingMessages }?.targetMessageId,
+            targetMessageId = messageEdit?.targetMessageId,
         ).filterNot { message ->
             message is AgentMessageUi && message.content.isBlank()
         }
@@ -304,7 +299,6 @@ internal fun AgentChatBody(
             onDeleteMessage = onDeleteMessage,
             onRegenerateMessage = onRegenerateMessage,
             onBranchMessage = onBranchMessage,
-            onSelectReplyCandidate = onSelectReplyCandidate,
             onSuggestionClick = onSuggestionClick,
             onRunTraceClick = onRunTraceClick,
             onOpenBrowser = onOpenBrowser,
@@ -370,7 +364,6 @@ private fun AgentChatScaffold(
     onDeleteMessage: (String) -> Unit,
     onRegenerateMessage: (String) -> Unit,
     onBranchMessage: (String) -> Unit,
-    onSelectReplyCandidate: (String, Int) -> Unit,
     onSuggestionClick: (String) -> Unit,
     onRunTraceClick: () -> Unit,
     onOpenBrowser: () -> Unit,
@@ -472,7 +465,6 @@ private fun AgentChatScaffold(
                     onDeleteMessage = onDeleteMessage,
                     onRegenerateMessage = onRegenerateMessage,
                     onBranchMessage = onBranchMessage,
-                    onSelectReplyCandidate = onSelectReplyCandidate,
                     onEditGeneratedImage = onAttachImage,
                     messageActionsEnabled = !isStreaming && !isCompacting && messageEdit == null,
                     editTargetMessageId = messageEdit?.targetMessageId,
@@ -511,7 +503,6 @@ internal fun AgentConversationMessages(
     onDeleteMessage: (String) -> Unit = {},
     onRegenerateMessage: (String) -> Unit = {},
     onBranchMessage: (String) -> Unit = {},
-    onSelectReplyCandidate: (String, Int) -> Unit = { _, _ -> },
     onEditGeneratedImage: ((String) -> Unit)? = null,
     messageActionsEnabled: Boolean = false,
     editTargetMessageId: String? = null,
@@ -864,11 +855,8 @@ internal fun AgentConversationMessages(
                                     message.toolName == "browser_use" &&
                                     message.id == currentBrowserMessageId,
                                 showCopyAction = message !is AgentMessageUi ||
-                                    message.characterEditable || message.id in finalResultMessageIds,
-                                showMessageActions = !assistantOverlay && (
-                                    message.id in finalResultMessageIds ||
-                                        (message is AgentMessageUi && message.characterEditable)
-                                    ),
+                                    message.id in finalResultMessageIds,
+                                showMessageActions = !assistantOverlay && message.id in finalResultMessageIds,
                                 messageActionsEnabled = messageActionsEnabled,
                                 showBranchAction = !assistantOverlay && message.id in branchMessageIds,
                                 onBranchMessage = onBranchMessage,
@@ -876,7 +864,6 @@ internal fun AgentConversationMessages(
                                 onEditMessage = onEditMessage,
                                 onDeleteMessage = onDeleteMessage,
                                 onRegenerateMessage = onRegenerateMessage,
-                                onSelectReplyCandidate = onSelectReplyCandidate,
                                 onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
                                 modifier = itemModifier,
                             )
@@ -1139,7 +1126,7 @@ internal fun resolveFinalResultMessageIds(
                 lastResultMessageId = null
             }
             is AgentMessageUi -> lastResultMessageId = message.id
-            is SystemNoticeMessageUi -> if (message.isTurnTerminalNotice()) {
+            is SystemNoticeMessageUi -> if (message.code != SystemNoticeCode.ContextCompaction) {
                 lastResultMessageId = message.id
             }
             else -> Unit
@@ -1150,9 +1137,6 @@ internal fun resolveFinalResultMessageIds(
     }
     return ids
 }
-
-private fun SystemNoticeMessageUi.isTurnTerminalNotice(): Boolean =
-    code != SystemNoticeCode.ContextCompaction && !id.startsWith("rewrite-result-")
 
 @Composable
 internal fun AgentChatBottomBar(
@@ -1241,7 +1225,6 @@ internal fun AgentChatBottomBar(
                     focusInputOnSync = focusInputOnSync,
                     isEditingMessage = messageEdit != null,
                     editHasLaterTurns = messageEdit?.hasLaterTurns == true,
-                    preserveFollowingMessages = messageEdit?.preserveFollowingMessages == true,
                     onSubmit = onSubmit,
                     onInterruptAndSubmit = onInterruptAndSubmit,
                     onSteerQueuedMessage = onSteerQueuedMessage,
@@ -1313,8 +1296,6 @@ private fun EmptyChatState(
     modelSourceType: String?,
     modifier: Modifier = Modifier,
 ) {
-    val character = LocalRoleplayChat.current
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -1337,54 +1318,22 @@ private fun EmptyChatState(
                     .padding(bottom = if (isCompactHeight) 0.dp else 56.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (character != null) {
-                    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-                    CharacterAvatar(
-                        name = character.characterName,
-                        avatarPath = character.avatarPath,
-                        size = if (isCompactHeight) 52.dp else 68.dp,
-                        shape = CircleShape,
-                        borderWidth = 0.5.dp,
-                        borderColor = if (isDark) {
-                            Color.White.copy(alpha = 0.14f)
-                        } else {
-                            Color.Black.copy(alpha = 0.08f)
-                        },
-                    )
-                    Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 14.dp))
-                    Text(
-                        text = character.characterName,
-                        style = MiuixTheme.textStyles.title2.copy(
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.2).sp,
-                        ),
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 6.dp))
-                    Text(
-                        text = stringResource(R.string.chat_character_story_start),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                } else {
-                    ModelBrandMark(
-                        modelId = modelId,
-                        sourceType = modelSourceType,
-                        size = if (isCompactHeight) 32.dp else 40.dp,
-                        markStyle = true,
-                    )
-                    Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 12.dp))
-                    Text(
-                        text = stringResource(R.string.ui_how_can_i_help_you_e75391),
-                        style = MiuixTheme.textStyles.title2.copy(
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.2).sp,
-                        ),
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                }
+                ModelBrandMark(
+                    modelId = modelId,
+                    sourceType = modelSourceType,
+                    size = if (isCompactHeight) 32.dp else 40.dp,
+                    markStyle = true,
+                )
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 12.dp))
+                Text(
+                    text = stringResource(R.string.ui_how_can_i_help_you_e75391),
+                    style = MiuixTheme.textStyles.title2.copy(
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.2).sp,
+                    ),
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
             }
         }
     }

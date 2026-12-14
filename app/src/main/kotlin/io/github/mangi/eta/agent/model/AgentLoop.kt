@@ -4,7 +4,6 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
-import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.tool.AgentToolAliases
@@ -26,7 +25,6 @@ import io.github.mangi.eta.agent.model.provider.AssistantBlockKind
 import io.github.mangi.eta.agent.model.provider.AssistantStopReason
 import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
-import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
 
 /**
@@ -53,8 +51,6 @@ internal class AgentLoop(
     private val operationId: String = sessionId,
     private val onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
     private val onTranscript: (List<AgentModelClient.ConversationMessage>) -> Unit = {},
-    private val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
-    private val roleplayContext: RoleplayRunContext? = null,
     initialSupplementIndex: Int = 0,
     private val maxRounds: Int? = null,
     private val repeatToolBreakerEnabled: Boolean = false,
@@ -88,10 +84,8 @@ internal class AgentLoop(
     private val context = AgentContextSession(
         config, messages, systemCount, operationId, provider, runController,
         onEvent, onContextSnapshot, { transcript.size },
-        roleplay = roleplayContext != null,
         mainToolsProvider = { precedingTools ?: tools },
         mainSessionId = sessionId,
-        messageProjector = { source -> roleplayContext?.projectMessages(source) ?: source },
         enableCacheReuse = true,
         subagentsDigestProvider = subagentsDigestProvider,
     )
@@ -158,26 +152,22 @@ internal class AgentLoop(
 
         while (true) {
             runController.throwIfCancelled()
-            if (purpose.allowsTools && forcedWrapUpReason == null) appendPendingSteeringMessage()
+            if (forcedWrapUpReason == null) appendPendingSteeringMessage()
 
             // 带签名的工具链沿用发出调用时的请求前缀，工具链完成后再刷新目录。
             val roundTools = if (SignedToolContext.hasPendingResponse(messages)) {
                 precedingTools ?: tools
-            } else if (purpose.allowsTools) {
-                toolsForRound?.invoke() ?: tools
             } else {
-                emptyList()
+                toolsForRound?.invoke() ?: tools
             }
             precedingTools = roundTools
             availableToolNames = roundTools.mapTo(mutableSetOf()) { it.name }
             publishTranscript()
-            if (purpose.allowsTools) context.compact()
+            context.compact()
             synchronized(toolBatchLock) {
                 lastBalancedMessageEnd = messages.size
             }
-            val requestMessages = AssistantScreenContextProjection.project(
-                roleplayContext?.projectMessages(messages) ?: messages.toList(),
-            )
+            val requestMessages = AssistantScreenContextProjection.project(messages.toList())
             var roundInputTokens: Int? = null
             var roundUsage: AgentTokenUsage? = null
             var stepStartedAtMs = monotonicNowMs()
@@ -188,7 +178,10 @@ internal class AgentLoop(
             val completedRound = try {
                 modelRetry.complete(
                     initialRound = round,
-                    request = ProviderRequest(config, requestMessages, roundTools, sessionId, purpose, pendingToolResultImages),
+                    request = ProviderRequest(
+                        config, requestMessages, roundTools, sessionId,
+                        toolResultImages = pendingToolResultImages,
+                    ),
                     provider = provider,
                     controller = runController,
                     onEvent = { event ->
@@ -203,17 +196,6 @@ internal class AgentLoop(
                         onEvent(event)
                     },
                     onProviderEvent = { attemptRound, providerEvent ->
-                        if (!purpose.allowsTools && (providerEvent is ProviderEvent.HostedToolStarted ||
-                                providerEvent is ProviderEvent.BlockStart && providerEvent.kind == AssistantBlockKind.TOOL_CALL)) {
-                            throw AgentModelFailure(
-                                "REPLY_REWRITE_TOOL_CALL",
-                                false,
-                                AppStrings.get(
-                                    R.string.loop_err_reply_rewrite_tool_call,
-                                    "改写回复时模型请求了工具，已停止；原回复未改变。",
-                                ),
-                            )
-                        }
                         if (providerEvent is ProviderEvent.RequestStarted) {
                             stepStartedAtMs = monotonicNowMs()
                             firstTokenAtMs = null
@@ -261,7 +243,7 @@ internal class AgentLoop(
                     discardAttemptReasoning = { accumulatedReasoning.setLength(reasoningLengthBeforeRound) },
                 ).also { response ->
                     rejectContentFilter(response.response)
-                    if (purpose == ProviderRequestPurpose.CHAT) validateChatResponse(response.response)
+                    validateChatResponse(response.response)
                 }
             } finally {
                 // 同一回合的重试仍需原始观察；整个回合结束后才移除截图。
@@ -282,26 +264,6 @@ internal class AgentLoop(
             val toolCalls = providerToolCalls.values.map { call ->
                 val name = AgentToolAliases.canonical(call.name)
                 if (name == call.name) call else call.copy(name = name)
-            }
-            if (!purpose.allowsTools && toolCalls.isNotEmpty()) {
-                throw AgentModelFailure(
-                    "REPLY_REWRITE_TOOL_CALL",
-                    false,
-                    AppStrings.get(
-                        R.string.loop_err_reply_rewrite_tool_call,
-                        "改写回复时模型请求了工具，已停止；原回复未改变。",
-                    ),
-                )
-            }
-            if (purpose == ProviderRequestPurpose.REPLY_REWRITE && providerResponse.stopReason != AssistantStopReason.END_TURN) {
-                throw AgentModelFailure(
-                    "REPLY_REWRITE_INCOMPLETE",
-                    false,
-                    AppStrings.get(
-                        R.string.loop_err_reply_rewrite_incomplete,
-                        "模型未返回完整的改写回复；原回复未改变。",
-                    ),
-                )
             }
             val assistantReasoning = assistantMessage.reasoningContent
             if (
@@ -438,7 +400,7 @@ internal class AgentLoop(
             publishTranscript()
 
             // assistant 已自然结束时再检查 steering。这样补充消息不会丢掉刚完成的回答。
-            if (purpose.allowsTools && forcedWrapUpReason == null && appendPendingSteeringOrSeal()) {
+            if (forcedWrapUpReason == null && appendPendingSteeringOrSeal()) {
                 round += 1
                 continue
             }
@@ -464,7 +426,7 @@ internal class AgentLoop(
             }
 
             publishTranscript()
-            if (purpose.allowsTools) context.compact(final = true)
+            context.compact(final = true)
             val allSources = CitationFormatter.merge(retainedTurnSources + fetchedWebSources, searchedWebSources)
             onEvent(AgentEvent.RunFinished(round = round, contentChars = content.length))
             return Result(

@@ -31,12 +31,10 @@ import kotlinx.serialization.builtins.serializer
 import java.io.InputStream
 import java.io.OutputStream
 import io.github.mangi.eta.data.repository.AgentMemoryRepository
-import io.github.mangi.eta.data.repository.CharacterMemoryRepository
-import io.github.mangi.eta.data.repository.CharacterRepository
 import io.github.mangi.eta.data.repository.ProviderCredentialRepository
 import io.github.mangi.eta.data.repository.ProviderRepository
 
-/** Eta 用户数据备份；旧备份没有角色字段时保留设备上的角色库。 */
+/** Eta 用户数据备份；读取时忽略旧版的额外字段。 */
 @Serializable
 internal data class EtaBackupDocument(
     val format: String = FORMAT,
@@ -51,7 +49,6 @@ internal data class EtaBackupDocument(
     val contextCheckpoints: List<ConversationContextCheckpointEntity> = emptyList(),
     val conversationState: ConversationStateEntity? = null,
     val memoryMd: String = "",
-    val roleplay: CharacterBackupData? = null,
     val projects: List<ProjectEntity> = emptyList(),
 ) {
     companion object {
@@ -73,7 +70,6 @@ internal data class EtaBackupSummary(
     val conversationCount: Int,
     val messageCount: Int,
     val memoryBytes: Int,
-    val characterCount: Int = 0,
     val projectCount: Int = 0,
 )
 
@@ -87,7 +83,6 @@ internal object EtaBackupRepository {
         var phase = "prepare_export"
         try {
             val appContext = context.applicationContext
-            CharacterRepository.initialize(appContext)
             val database = EtaDatabase.get(appContext)
             val settings = SettingsDataStore.settings()
             val catalogRevision = SettingsDataStore.officialModelCatalogRevision()
@@ -109,17 +104,12 @@ internal object EtaBackupRepository {
                     writer.value("conversationState", ConversationStateEntity.serializer().nullable, dao.state())
                     writer.value("memoryMd", String.serializer(), memory)
                     writer.value("projects", ListSerializer(ProjectEntity.serializer()), projects)
-                    val boundAvatars = linkedMapOf<String, String?>()
                     var conversationCount = 0
                     var messageCount = 0
                     phase = "export_conversations"
                     writer.beginArray(EtaBackupJsonStreams.CONVERSATIONS)
                     exportRows({ dao.conversationEntityRowsPage(EXPORT_PAGE_SIZE, it) }) { raw ->
-                        val row = dao.restoreConversation(raw)
-                        writer.record(ConversationEntity.serializer(), row)
-                        CharacterBackupTransfer.avatarReference(row)?.let { (id, avatar) ->
-                            if (id !in boundAvatars) boundAvatars[id] = avatar
-                        }
+                        writer.record(ConversationEntity.serializer(), dao.restoreConversation(raw))
                         conversationCount++
                     }
                     writer.endArray()
@@ -136,11 +126,14 @@ internal object EtaBackupRepository {
                         writer.record(ConversationContextCheckpointEntity.serializer(), dao.restoreCheckpoint(raw))
                     }
                     writer.endArray()
-                    phase = "export_roleplay"
-                    val roleplay = CharacterBackupTransfer.snapshot(appContext, boundAvatars)
-                    writer.value("roleplay", CharacterBackupData.serializer().nullable, roleplay)
-                    EtaBackupSummary(providers.size, providers.sumOf { it.models.size }, conversationCount,
-                        messageCount, memory.toByteArray(Charsets.UTF_8).size, roleplay.characters.size, projects.size)
+                    EtaBackupSummary(
+                        providerCount = providers.size,
+                        modelCount = providers.sumOf { it.models.size },
+                        conversationCount = conversationCount,
+                        messageCount = messageCount,
+                        memoryBytes = memory.toByteArray(Charsets.UTF_8).size,
+                        projectCount = projects.size,
+                    )
                 }
             }
         } catch (failure: Throwable) {
@@ -164,11 +157,6 @@ internal object EtaBackupRepository {
                 val document = staged.header
                 val database = EtaDatabase.get(appContext)
                 val previousMemory = AgentMemoryRepository.snapshot().content
-                val previousRoleMemories = document.roleplay?.assets.orEmpty().associate {
-                    it.characterId to CharacterMemoryRepository.snapshot(appContext, it.characterId).content
-                }
-                phase = "restore_assets"
-                val avatarPaths = document.roleplay?.let { CharacterBackupTransfer.restoreAssets(appContext, it) }.orEmpty()
                 val cancellation = currentCoroutineContext()
                 val oauthProviders = document.providers.map { it.provider }
                     .filter { ProviderAuthModes.isOAuth(it.authMode) }
@@ -205,7 +193,7 @@ internal object EtaBackupRepository {
                                 } else {
                                     row
                                 }
-                                dao.insertConversations(listOf(CharacterBackupTransfer.remapConversation(normalized, avatarPaths)))
+                                dao.insertConversations(listOf(normalized))
                             }
                             phase = "restore_messages"
                             staged.messages {
@@ -218,17 +206,10 @@ internal object EtaBackupRepository {
                                 dao.insertContextCheckpoints(listOf(it))
                             }
                             document.conversationState?.let { dao.insertState(it) }
-                            phase = "restore_roleplay"
-                            document.roleplay?.let { roleplay ->
-                                database.characterDao().replaceAll(
-                                    roleplay.characters.map { it.copy(avatarPath = avatarPaths[it.id]) }, roleplay.persona,
-                                )
-                            }
                             phase = "restore_memory"
                             cancellation.ensureActive()
                             memoryWriteStarted = true
                             AgentMemoryRepository.replaceAll(document.memoryMd)
-                            document.roleplay?.let { CharacterBackupTransfer.restoreMemories(appContext, it) }
                             cancellation.ensureActive()
                         }
                     } catch (failure: Throwable) {
@@ -236,13 +217,7 @@ internal object EtaBackupRepository {
                             try { AgentMemoryRepository.replaceAll(previousMemory) } catch (restoreFailure: Throwable) {
                                 failure.addSuppressed(restoreFailure)
                             }
-                            previousRoleMemories.forEach { (id, content) ->
-                                try { CharacterMemoryRepository.replaceAll(appContext, id, content) } catch (restoreFailure: Throwable) {
-                                    failure.addSuppressed(restoreFailure)
-                                }
-                            }
                         }
-                        CharacterBackupTransfer.discardAssets(avatarPaths, failure)
                         throw failure
                     }
                     onCommitted()
