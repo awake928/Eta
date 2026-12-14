@@ -27,6 +27,8 @@ import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolCatalog
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolExecutor
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentExecutor
+import io.github.mangi.eta.agent.subagent.SubagentBudget
+import io.github.mangi.eta.data.model.SubagentSettings
 import io.github.mangi.eta.agent.subagent.SubagentSessionStore
 import io.github.mangi.eta.agent.mcp.McpRunSnapshot
 import io.github.mangi.eta.agent.mcp.McpToolExecutor
@@ -367,7 +369,13 @@ internal class AgentRuntimeRunExecutor(
                 },
                 runController = runController,
             )
+            // Snapshot policy once: concurrent calls, confirmation and model selection must agree.
+            val subSettings = if (subagentAllowed()) {
+                runBlocking { RuntimeConfigRepository.subagentSettings() }
+            } else SubagentSettings()
+            val budget = SubagentBudget(subSettings)
             val runTools = buildRunTools(
+                subSettings = subSettings,
                 mcpTools = mcpTools,
                 subagentAllowed = subagentAllowed(),
                 includeHistoryTool = historyTool != null,
@@ -410,14 +418,14 @@ internal class AgentRuntimeRunExecutor(
                 sessionScopeKey = browserKey,
                 conversationId = conversationId,
                 parentController = runController,
-                settingsProvider = {
-                    runBlocking { RuntimeConfigRepository.subagentSettings() }
-                },
-                configProvider = { forked ->
+                settingsProvider = { subSettings },
+                budget = budget,
+                configProvider = { forked, route ->
                     val rawSubagentConfig = runBlocking {
                         RuntimeConfigRepository.subagentRuntimeConfig(
                             primaryConfig = request.config,
                             forked = forked,
+                            settings = route,
                         )
                     }
                     AgentRuntimePolicy.constrain(rawSubagentConfig, currentPermissions())
@@ -500,9 +508,33 @@ internal class AgentRuntimeRunExecutor(
                 var confirmedByUser = false
                 // 执行边界：策略表判出的风险与用户指定的逐工具确认，合成一次确认。
                 val callArgs = runCatching { JSONObject(call.argumentsJson) }.getOrDefault(JSONObject())
-                val confirmation = assessToolConfirmation(
+                val delegation = call.name == AgentSubagentToolCatalog.TOOL_NAME
+                val tier = callArgs.optString("tier", "standard")
+                val requireApproval = delegation && subSettings.needsApproval(
+                    tier, callArgs.optBoolean("fork"), callArgs.optString("resume").isNotBlank(),
+                )
+                if (delegation && subagentAllowed()) {
+                    val rejection = when {
+                        tier !in SubagentSettings.TIERS -> "INVALID_TIER"
+                        requireApproval && scheduledRunContext != null -> "SUBAGENT_CONFIRMATION_REQUIRED"
+                        !budget.admit() -> "SUBAGENT_BUDGET_EXHAUSTED"
+                        else -> null
+                    }
+                    if (rejection != null) return@ToolExecutor AgentModelClient.ToolResult(
+                        JSONObject().put("ok", false).put("code", rejection)
+                            .put("message", "本次委派未执行，请自行接手，不要重试。").toString(),
+                    )
+                }
+                val assessment = assessToolConfirmation(
                     call.name, callArgs, effectiveTerminalContext, confirmationTools(),
                 )
+                val confirmation = if (requireApproval && !assessment.required) {
+                    val label = if (callArgs.optBoolean("fork")) "fork" else tier
+                    assessment.copy(required = true, summary = AppStrings.get(
+                        R.string.sub_policy_approval, "委派会消耗额外额度：%1\$s",
+                        "$label · ${callArgs.optString("description").take(120)}",
+                    ))
+                } else assessment
                 val risk = confirmation.risk
                 // 判定留痕：只记要弹卡的那几次，量很小。以后调规则时靠它看是误伤还是真该问，
                 // 比复现一条命令省事。debug 级会被 R8 整段删掉，所以用 info。
@@ -1061,8 +1093,9 @@ internal class AgentRuntimeRunExecutor(
             includeScheduledManageTool: Boolean = false,
             includeScheduledSelfRunTools: Boolean = false,
             includeImageGenTool: Boolean = false,
+            subSettings: SubagentSettings = SubagentSettings(),
         ): JSONArray = JSONArray(mcpTools.toString()).also { tools ->
-            if (subagentAllowed) AgentSubagentToolCatalog.appendSchemas(tools)
+            if (subagentAllowed) AgentSubagentToolCatalog.appendSchemas(tools, subSettings)
             if (includeHistoryTool) tools.put(AgentConversationToolCatalog.schema())
             if (includeScheduledManageTool) ScheduledTaskToolCatalog.appendManageTool(tools)
             if (includeScheduledSelfRunTools) ScheduledTaskToolCatalog.appendSelfRunTools(tools)

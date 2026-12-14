@@ -53,6 +53,7 @@ internal class AgentLoop(
     private val onTranscript: (List<AgentModelClient.ConversationMessage>) -> Unit = {},
     initialSupplementIndex: Int = 0,
     private val maxRounds: Int? = null,
+    private val tokenBudgetReached: (() -> Boolean)? = null,
     private val repeatToolBreakerEnabled: Boolean = false,
     subagentsDigestProvider: (() -> String)? = null,
 ) {
@@ -150,8 +151,15 @@ internal class AgentLoop(
         var lastToolBatchSignature: String? = null
         var consecutiveIdenticalBatches = 0
 
+        fun budgetStop(): Result {
+            val text = "子任务 Token 预算已达上限；仅已完成步骤有效，请主智能体检查进度并接手。"
+            onEvent(AgentEvent.RunFinished(round = round, contentChars = text.length))
+            return Result(text, reasoningSnapshot(), SubagentActivitySnapshot.STOP_TOKEN_BUDGET)
+        }
+
         while (true) {
             runController.throwIfCancelled()
+            if (tokenBudgetReached?.invoke() == true) return budgetStop()
             if (forcedWrapUpReason == null) appendPendingSteeringMessage()
 
             // 带签名的工具链沿用发出调用时的请求前缀，工具链完成后再刷新目录。
@@ -164,6 +172,7 @@ internal class AgentLoop(
             availableToolNames = roundTools.mapTo(mutableSetOf()) { it.name }
             publishTranscript()
             context.compact()
+            if (tokenBudgetReached?.invoke() == true) return budgetStop()
             synchronized(toolBatchLock) {
                 lastBalancedMessageEnd = messages.size
             }
@@ -297,6 +306,9 @@ internal class AgentLoop(
             }
 
             if (toolCalls.isNotEmpty()) {
+                if (tokenBudgetReached?.invoke() == true) {
+                    forcedWrapUpReason = SubagentActivitySnapshot.STOP_TOKEN_BUDGET
+                }
                 if (forcedWrapUpReason != null) {
                     // 收尾回合保持工具 Schema 不变以保护缓存前缀；若模型仍请求工具，补齐拒绝配对并直接收束。
                     toolCalls.forEach { call ->
@@ -310,7 +322,7 @@ internal class AgentLoop(
                     }
                     publishTranscript()
                     val fallbackText = assistantMessage.textContent.trim().takeIf { it.isNotBlank() && it != "null" }
-                        ?: "已达到单次执行预算（$forcedWrapUpReason），请结合已完成的工具步骤或通过 resume 继续推进。"
+                        ?: "已达到单次执行预算（$forcedWrapUpReason），请结合已完成的工具步骤继续推进。"
                     val mergedSources = CitationFormatter.merge(retainedTurnSources + fetchedWebSources, searchedWebSources)
                     onEvent(AgentEvent.RunFinished(round = round, contentChars = fallbackText.length))
                     return Result(

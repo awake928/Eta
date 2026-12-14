@@ -331,8 +331,9 @@ internal object AgentPromptBuilder {
 
     private fun buildSubagentSection(): String = buildString {
         appendLine("<subagent>")
-        appendLine("- 用于多源并行取证、深度代码/日志检索或会产生大量中间输出的复杂步骤，隔离主上下文噪声；简单单步查询直接调工具。")
-        appendLine("- 多个独立子任务在同一轮并行派发；纯取证优先 readonly=true，强依赖前文语境时设 fork=true 复用前缀缓存，否则写清目标、范围与验收标准；收到汇总后由你统一作答。")
+        appendLine("- 默认自己完成；每次委派都消耗额外额度。遵守工具说明中的模式与上限，不因可拆分就派发；仅在用户要求或显著提升质量、速度、隔离大量噪声时少量委派。")
+        appendLine("- 扫描、日志、清理优先 tier=light，常规实现选 standard；核心架构、关键改动与验收由你负责，避免重复探索和交叉写入。纯取证优先 readonly=true；仅强依赖历史时用 fork=true（固定主模型）。明确范围与验收，收到汇总后由你统一作答。")
+        appendLine("- 遇预算上限、未获批准或模型不可用，不要换名、换档或续接绕过，由你接手或报告进度。")
         appendLine("</subagent>")
     }.trim()
 

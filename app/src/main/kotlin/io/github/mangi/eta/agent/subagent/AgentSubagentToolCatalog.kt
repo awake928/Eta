@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.subagent
 
 import io.github.mangi.eta.agent.model.catalog.AgentToolSchema
+import io.github.mangi.eta.data.model.SubagentSettings
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -17,15 +18,26 @@ internal object AgentSubagentToolCatalog {
 
     val names = setOf(TOOL_NAME)
 
-    fun appendSchemas(tools: JSONArray) {
-        tools.put(schema())
+    fun appendSchemas(tools: JSONArray, settings: SubagentSettings = SubagentSettings()) {
+        tools.put(schema(settings))
     }
 
-    fun schema(): JSONObject {
+    fun schema(settings: SubagentSettings = SubagentSettings()): JSONObject {
+        val policy = when (settings.mode) {
+            "manual" -> "手动：仅用户明确要求委派时可调用，须逐次确认。"
+            "save" -> "节省：仅不可替代时派一个。"
+            "performance" -> "性能：可并行独立工作。"
+            else -> "均衡：优先自行完成，必要时少量委派。"
+        }
         val description = "派发独立子智能体执行聚焦子任务并返回汇总结果，将冗长的中间工具输出隔离在子上下文之外。" +
-            "互不依赖的多个子任务可在同一轮并行调用。readonly=true 启用只读沙箱，适合多源检索与取证；" +
+            "$policy 每次主运行含续接限 ${settings.dispatchLimit} 次。readonly=true 启用只读沙箱，适合多源检索与取证；" +
             "fork=true 继承当前会话已完成轮次并复用前缀缓存，fork=false 以干净上下文启动。"
         val properties = JSONObject()
+            .put("tier", JSONObject().put("type", "string").put("enum", JSONArray(SubagentSettings.TIERS))
+                .put("description", "light 轻量，standard 标准（默认），flagship 旗舰。轻量未绑定跟随标准，标准及旗舰未绑定跟随主模型。续接请指定原档位；fork 固定主模型。"))
+            .put("reasoning_effort", JSONObject().put("type", "string")
+                .put("enum", JSONArray(listOf("low", "medium", "high")))
+                .put("description", "可选推理强度，受用户设置和模型能力限制；轻量默认 low。"))
             .put(
                 "description",
                 JSONObject()

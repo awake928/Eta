@@ -42,7 +42,8 @@ internal class SubagentExecutor(
     private val conversationId: String? = null,
     private val parentController: AgentRunController,
     private val settingsProvider: () -> SubagentSettings = { SubagentSettings() },
-    private val configProvider: (forked: Boolean) -> AgentModelClient.ModelConfig,
+    private val configProvider: (forked: Boolean, route: SubagentSettings) -> AgentModelClient.ModelConfig,
+    private val budget: SubagentBudget = SubagentBudget(settingsProvider()),
     private val providerFactory: (AgentModelClient.ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
     private val capabilitiesProvider: () -> AgentToolCapabilities,
     private val scopedToolsFactory: (
@@ -196,13 +197,19 @@ internal class SubagentExecutor(
 
         val settings = runCatching { settingsProvider() }.getOrDefault(SubagentSettings())
         val resolvedConfig = runCatching {
-            configProvider(effectiveForked)
+            val route = settings.route(args.optString("tier", "standard"), args.optString("reasoning_effort"))
+            configProvider(effectiveForked, route).also {
+                require(!isResume || record.modelId.isBlank() || it.model == record.modelId) {
+                    "续接必须使用原模型，请指定原档位。"
+                }
+            }
         }.getOrElse { throwable ->
             SubagentSessionStore.releaseActive(sessionScopeKey, subagentId)
             controllerBinding.close()
             return errorResult("SUBAGENT_CONFIG_ERROR", throwable.message ?: "无法加载子智能体模型配置")
         }
 
+        val meter = budget.Meter(subagentId)
         val modelLabel = resolvedConfig.modelDisplayName.ifBlank { resolvedConfig.model }
         val tracker = StepTracker(
             subagentId = subagentId,
@@ -323,9 +330,13 @@ internal class SubagentExecutor(
                 deviceProfile = deviceProfile,
                 toolFilter = parentToolFilter,
                 maxRounds = settings.effectiveMaxSteps,
+                tokenBudgetReached = { meter.reached(tracker.currentUsage()) },
                 repeatToolBreakerEnabled = true,
                 onEvent = { childEvent ->
                     val force = tracker.onChildEvent(childEvent)
+                    if ((childEvent is AgentEvent.UsageReceived && childEvent.usage.stepCount != null) ||
+                        childEvent is AgentEvent.ContextCompaction
+                    ) meter.reached(tracker.currentUsage())
                     publishSnapshot(force = force)
                 },
             )
@@ -334,7 +345,10 @@ internal class SubagentExecutor(
                 AgentModelClient.buildUserHistoryMessage(effectiveUserPrompt, emptyList()) +
                 response.transcript
             val stopReason = response.stopReason.ifBlank { SubagentActivitySnapshot.STOP_COMPLETED }
-            tracker.markCompleted(response.content, stopReason)
+            val summary = if (stopReason == SubagentActivitySnapshot.STOP_TOKEN_BUDGET) {
+                listOf(response.content, tracker.partialOutput()).filter { it.isNotBlank() }.distinct().joinToString("\n")
+            } else response.content
+            tracker.markCompleted(summary, stopReason)
             SubagentSessionStore.settle(
                 context = appContext,
                 record = record.copy(readonly = effectiveReadonly),
@@ -347,7 +361,7 @@ internal class SubagentExecutor(
                 stopReason = stopReason,
                 updatedHistory = updatedHistory,
                 fullSteps = tracker.fullSteps(),
-                outputText = response.content,
+                outputText = summary,
                 errorText = null,
                 usage = tracker.currentUsage(),
                 totalToolSteps = tracker.toolCount(),
@@ -367,7 +381,7 @@ internal class SubagentExecutor(
                     modelLabel = modelLabel,
                     stopReason = stopReason,
                     toolCalls = tracker.toolCount(),
-                    summary = response.content,
+                    summary = summary,
                     sources = response.sources,
                     startedJobs = backgroundJobs,
                 ),
@@ -453,6 +467,7 @@ internal class SubagentExecutor(
                 command = terminalSnapshot,
             )
         } finally {
+            meter.reached(tracker.currentUsage())
             closeQuietly("permit") { permit?.close() }
             closeQuietly("resource_cancel_binding") { resourceCancelBinding.close() }
             closeQuietly("resource_scope") { resourceScope.close() }
@@ -507,6 +522,11 @@ internal class SubagentExecutor(
             }
             if (startedJobs.isNotEmpty()) {
                 put("started_background_jobs", JSONArray(startedJobs))
+            }
+            if (stopReason == SubagentActivitySnapshot.STOP_TOKEN_BUDGET) {
+                put("notice", "子任务达到 Token 预算，返回阶段进度；请主智能体接手，不要重试。")
+                put("partial", true)
+                return@apply
             }
             if (stopReason == SubagentActivitySnapshot.STOP_MAX_STEPS) {
                 put(

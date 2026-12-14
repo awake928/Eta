@@ -122,6 +122,20 @@ internal fun SubagentSettingsScreen(
     }
 
     var showModelSheet by remember { mutableStateOf(false) }
+    var editingTier by remember { mutableStateOf("standard") }
+    val titles = mapOf(
+        "light" to stringResource(R.string.sub_policy_light),
+        "standard" to stringResource(R.string.sub_policy_standard),
+        "flagship" to stringResource(R.string.sub_policy_flagship),
+    )
+    val bindings = mapOf(
+        "light" to subagentSettings.lightModelId,
+        "standard" to subagentSettings.modelId,
+        "flagship" to subagentSettings.flagshipModelId,
+    )
+    val save: (SubagentSettings) -> Unit = { changed ->
+        scope.launch { RuntimeConfigRepository.setSubagentSettings(changed) }
+    }
 
     val onToggleSubagent: (Boolean) -> Unit = { checked ->
         val targetPrefs = agentPrefs
@@ -134,8 +148,13 @@ internal fun SubagentSettingsScreen(
         }
     }
 
-    val onSelectModel: (String?) -> Unit = { modelId ->
+    val onSelectModel: (String?) -> Unit = select@{ modelId ->
         showModelSheet = false
+        if (editingTier != "standard") {
+            save(if (editingTier == "light") subagentSettings.copy(lightModelId = modelId)
+                else subagentSettings.copy(flagshipModelId = modelId))
+            return@select
+        }
         val target = (modelId?.takeIf { it.isNotBlank() }?.let { providers.enabledModel(it) })
             ?: providers.enabledModel(primaryModelId)
         val newCapabilities = target?.let { (provider, model) ->
@@ -173,15 +192,15 @@ internal fun SubagentSettingsScreen(
                 show = showModelSheet,
                 backdrop = currentGlassOverlayBackdrop(),
                 progressiveBlur = false,
-                title = stringResource(R.string.subagent_settings_model),
+                title = titles.getValue(editingTier),
                 onDismissRequest = { showModelSheet = false },
                 insideMargin = DpSize(0.dp, 0.dp),
             ) { _ ->
                 OptionalModelPickerContent(
                     pickerState = pickerState,
-                    selectedSecondaryModelId = resolvedSecondary?.model?.id,
-                    followTitle = followPrimaryTitle,
-                    followSubtitle = followPrimarySubtitle,
+                    selectedSecondaryModelId = bindings[editingTier],
+                    followTitle = if (editingTier == "light") stringResource(R.string.sub_policy_follow) else followPrimaryTitle,
+                    followSubtitle = if (editingTier == "light") modelSummary else followPrimarySubtitle,
                     onSelectModel = onSelectModel,
                 )
             }
@@ -200,11 +219,35 @@ internal fun SubagentSettingsScreen(
                     enabled = agentPrefs != null,
                     onCheckedChange = onToggleSubagent,
                 )
-                ArrowPreference(
-                    title = stringResource(R.string.subagent_settings_model),
-                    summary = modelSummary,
+                GlassDropdownPreference(
+                    title = stringResource(R.string.sub_policy_mode),
+                    items = listOf(R.string.sub_policy_manual, R.string.sub_policy_save,
+                        R.string.sub_policy_balanced, R.string.sub_policy_performance).map { stringResource(it) },
+                    selectedIndex = SubagentSettings.MODES.indexOf(subagentSettings.mode).takeIf { it >= 0 } ?: 2,
+                    backdrop = currentGlassOverlayBackdrop(),
                     enabled = subagentEnabled,
-                    onClick = { showModelSheet = true },
+                    onSelectedIndexChange = { save(subagentSettings.copy(mode = SubagentSettings.MODES[it])) },
+                )
+                SubagentSettings.TIERS.forEach { tier ->
+                    val id = bindings[tier]
+                    val bound = id?.let { providers.enabledModel(it) }
+                    ArrowPreference(
+                        title = titles.getValue(tier),
+                        summary = when {
+                            bound != null -> "${bound.provider.name} / ${bound.model.displayName}"
+                            !id.isNullOrBlank() -> stringResource(R.string.sub_policy_missing)
+                            tier == "light" -> stringResource(R.string.sub_policy_follow)
+                            else -> followPrimaryTitle
+                        },
+                        enabled = subagentEnabled,
+                        onClick = { editingTier = tier; showModelSheet = true },
+                    )
+                }
+                SwitchPreference(
+                    title = stringResource(R.string.sub_policy_confirm),
+                    checked = subagentSettings.confirmFlagship || subagentSettings.mode == "manual",
+                    enabled = subagentEnabled && subagentSettings.mode != "manual",
+                    onCheckedChange = { save(subagentSettings.copy(confirmFlagship = it)) },
                 )
                 if (effortOptions.size > 1) {
                     GlassDropdownPreference(
@@ -234,6 +277,18 @@ internal fun SubagentSettingsScreen(
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
             ) {
+                BudgetChoice(R.string.sub_policy_count, subagentSettings.maxDispatches, listOf(1, 2, 3, 4, 6, 8, 16), subagentEnabled) {
+                    save(subagentSettings.copy(maxDispatches = it))
+                }
+                BudgetChoice(R.string.sub_policy_input, subagentSettings.inputBudget, listOf(25_000, 50_000, 100_000, 200_000, 0), subagentEnabled) {
+                    save(subagentSettings.copy(inputBudget = it))
+                }
+                BudgetChoice(R.string.sub_policy_output, subagentSettings.outputBudget, listOf(2_000, 4_000, 8_000, 16_000, 0), subagentEnabled) {
+                    save(subagentSettings.copy(outputBudget = it))
+                }
+                BudgetChoice(R.string.sub_policy_total, subagentSettings.totalBudget, listOf(40_000, 80_000, 160_000, 320_000, 0), subagentEnabled) {
+                    save(subagentSettings.copy(totalBudget = it))
+                }
                 GlassDropdownPreference(
                     title = stringResource(R.string.subagent_settings_max_concurrent),
                     items = concurrentLabels,
@@ -268,4 +323,18 @@ internal fun SubagentSettingsScreen(
             FooterHint(text = stringResource(R.string.subagent_settings_footer_hint))
         }
     }
+}
+
+@Composable
+private fun BudgetChoice(title: Int, current: Int, choices: List<Int>, enabled: Boolean, onChange: (Int) -> Unit) {
+    val options = (choices + current).distinct()
+    val off = stringResource(R.string.sub_policy_off)
+    GlassDropdownPreference(
+        title = stringResource(title),
+        items = options.map { if (it == 0) off else "%,d".format(it) },
+        selectedIndex = options.indexOf(current),
+        backdrop = currentGlassOverlayBackdrop(),
+        enabled = enabled,
+        onSelectedIndexChange = { onChange(options[it]) },
+    )
 }

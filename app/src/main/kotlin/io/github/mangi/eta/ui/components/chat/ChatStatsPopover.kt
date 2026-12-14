@@ -402,6 +402,15 @@ internal fun ContextUsageStatsPopoverPopup(
                             subHitLabel?.let { append(" · "); append(it) }
                         }
                         StatsDetailRow(label = subLabel, value = subValue)
+                        val uncached = stats.subagentUncachedTokens
+                        val share = (stats.subagentPromptTokens.toLong() + stats.subagentOutputTokens) * 100 / stats.totalTokens.coerceAtLeast(1)
+                        if (stats.lastTurnDelegatedTokens > 0) {
+                            StatsDetailRow(label = stringResource(R.string.sub_policy_recent), value = formatExactTokenCount(stats.lastTurnDelegatedTokens))
+                        }
+                        StatsDetailRow(label = stringResource(R.string.sub_policy_main), value = formatExactTokenCount(stats.uncachedInputTokens))
+                        StatsDetailRow(label = stringResource(R.string.sub_policy_sub), value = formatExactTokenCount(uncached))
+                        StatsDetailRow(label = stringResource(R.string.sub_policy_out), value = formatExactTokenCount(stats.subagentOutputTokens))
+                        StatsDetailRow(label = stringResource(R.string.sub_policy_stats), value = "$share%")
                     }
                     if (stats.ttlOrPrefixMissTokens > 5_000) {
                         StatsDetailRow(
