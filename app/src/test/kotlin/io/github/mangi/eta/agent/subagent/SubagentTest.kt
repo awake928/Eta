@@ -155,7 +155,7 @@ class SubagentTest {
             val executor = SubagentExecutor(
                 sessionScopeKey = scopeKey,
                 parentController = AgentRunController(),
-                configProvider = { _, _ -> baseConfig },
+                configProvider = { baseConfig },
                 providerFactory = { fakeProvider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = true) },
                 scopedToolsFactory = { _, _, _ ->
@@ -279,7 +279,7 @@ class SubagentTest {
             val subagentExecutor = SubagentExecutor(
                 sessionScopeKey = scopeKey,
                 parentController = AgentRunController(),
-                configProvider = { fk, _ ->
+                configProvider = { fk ->
                     RuntimeConfigRepository.resolveSubagentModelConfig(primaryConfig, settings, fk, resolver)
                 },
                 providerFactory = { childProvider },
@@ -394,7 +394,7 @@ class SubagentTest {
                 sessionScopeKey = scopeKey,
                 parentController = AgentRunController(),
                 settingsProvider = { SubagentSettings(maxConcurrent = 2) },
-                configProvider = { _, _ -> testModelConfig() },
+                configProvider = { testModelConfig() },
                 providerFactory = { provider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
                 scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
@@ -481,7 +481,7 @@ class SubagentTest {
                 sessionScopeKey = scopeKey,
                 conversationId = "room-cold-resume-test",
                 parentController = AgentRunController(),
-                configProvider = { _, _ -> testModelConfig(model = "test-model", modelDisplayName = "Test Model") },
+                configProvider = { testModelConfig(model = "test-model", modelDisplayName = "Test Model") },
                 providerFactory = { provider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
                 scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
@@ -551,57 +551,6 @@ class SubagentTest {
     }
 
     @Test
-    fun reportedTokenLimitStopsBeforeSideEffectsAndDoesNotPayForWrapUp() {
-        val scope = "token-limit-scope"
-        val calls = AtomicInteger()
-        val tools = AtomicInteger()
-        val provider = object : AgentProviderClient {
-            override val id = "metered"
-            override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, toolResultImages = false)
-            override fun complete(
-                request: ProviderRequest,
-                runController: AgentRunController,
-                onEvent: (ProviderEvent) -> Unit,
-            ): ProviderResponse {
-                calls.incrementAndGet()
-                onEvent(ProviderEvent.Usage(io.github.mangi.eta.agent.runtime.AgentTokenUsage(
-                    inputTokens = 300, cachedTokens = 200, outputTokens = 10,
-                )))
-                return ProviderResponse(assistantMessage = AgentMessage.assistant(
-                    toolCalls = listOf(AgentModelClient.ToolCall(id = "check", name = "recent_notifications", argumentsJson = "{}")),
-                    stopReason = AssistantStopReason.TOOL_USE, rawStopReason = "tool_calls",
-                ))
-            }
-        }
-        try {
-            val executor = SubagentExecutor(
-                sessionScopeKey = scope, parentController = AgentRunController(),
-                settingsProvider = { SubagentSettings(inputBudget = 100, lightModelId = "small") },
-                configProvider = { _, route -> testModelConfig(model = requireNotNull(route.modelId)) },
-                providerFactory = { provider }, capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor {
-                    tools.incrementAndGet()
-                    AgentModelClient.ToolResult(content = "{}")
-                } },
-                skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
-                additionalToolsProvider = { JSONArray() }, executionContext = null, onProgress = {},
-            )
-            val response = executor.execute(1, AgentModelClient.ToolCall(
-                id = "meter", name = "subagent",
-                argumentsJson = """{"description":"scan","prompt":"inspect","tier":"light"}""",
-            ))
-            val payload = JSONObject(response.content)
-            assertEquals(SubagentActivitySnapshot.STOP_TOKEN_BUDGET, payload.getString("stop_reason"))
-            assertTrue(payload.getBoolean("partial"))
-            assertFalse(payload.has("resume_hint"))
-            assertEquals(1, calls.get())
-            assertEquals(0, tools.get())
-        } finally {
-            SubagentSessionStore.clearConversation(scope)
-        }
-    }
-
-    @Test
     fun stepBudgetRepeatBreakerSensitiveRedactionAndSingleUserStopWorkEndToEnd() {
         val scopeKey = "test-guardrails-scope"
         SubagentSessionStore.clearConversation(scopeKey)
@@ -649,7 +598,7 @@ class SubagentTest {
                 sessionScopeKey = scopeKey,
                 parentController = AgentRunController(),
                 settingsProvider = { SubagentSettings(maxSteps = 8) },
-                configProvider = { _, _ -> testModelConfig() },
+                configProvider = { testModelConfig() },
                 providerFactory = { maxStepsProvider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
                 scopedToolsFactory = { _, _, _ ->
@@ -731,7 +680,7 @@ class SubagentTest {
                 sessionScopeKey = scopeKey,
                 parentController = AgentRunController(),
                 settingsProvider = { SubagentSettings(maxSteps = 24) },
-                configProvider = { _, _ -> testModelConfig() },
+                configProvider = { testModelConfig() },
                 providerFactory = { loopProvider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
                 scopedToolsFactory = { _, _, _ ->
@@ -789,7 +738,7 @@ class SubagentTest {
                     parentRunId = "run-parent-1",
                     sessionScopeKey = scopeKey,
                     parentController = parentController,
-                    configProvider = { _, _ -> testModelConfig() },
+                    configProvider = { testModelConfig() },
                     providerFactory = { cancellableProvider },
                     capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
                     scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
@@ -1068,7 +1017,7 @@ class SubagentTest {
             val executor = SubagentExecutor(
                 sessionScopeKey = scopeKey,
                 parentController = AgentRunController(),
-                configProvider = { _, _ -> testModelConfig() },
+                configProvider = { testModelConfig() },
                 providerFactory = { singleTurnTextProvider { "完成" } },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
                 scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },

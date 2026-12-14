@@ -186,8 +186,8 @@ internal object RuntimeConfigRepository {
     suspend fun subagentRuntimeConfig(
         primaryConfig: AgentModelClient.ModelConfig,
         forked: Boolean = false,
-        settings: SubagentSettings,
     ): AgentModelClient.ModelConfig {
+        val settings = SettingsDataStore.subagentSettings()
         return resolveSubagentModelConfig(
             primaryConfig = primaryConfig,
             settings = settings,
@@ -195,7 +195,6 @@ internal object RuntimeConfigRepository {
             resolveModel = { targetModelId ->
                 ProviderRepository.ensureBuiltInsMerged()
                 ProviderRepository.allProviders().enabledModel(targetModelId)?.let { it.provider to it.model }
-                    ?: error("子智能体绑定的模型不可用，请检查设置；未回退到主模型。")
             },
         )
     }

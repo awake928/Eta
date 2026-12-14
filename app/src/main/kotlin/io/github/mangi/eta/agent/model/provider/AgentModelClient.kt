@@ -128,7 +128,6 @@ internal object AgentModelClient {
         deviceProfile: AgentDeviceProfile? = null,
         toolFilter: ((JSONArray) -> JSONArray)? = null,
         maxRounds: Int? = null,
-        tokenBudgetReached: (() -> Boolean)? = null,
         repeatToolBreakerEnabled: Boolean = false,
         subagentsDigestProvider: (() -> String)? = null,
         onForkHistoryProviderReady: ((() -> List<ConversationMessage>) -> Unit)? = null,
@@ -257,7 +256,6 @@ internal object AgentModelClient {
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
             maxRounds = maxRounds,
-            tokenBudgetReached = tokenBudgetReached,
             repeatToolBreakerEnabled = repeatToolBreakerEnabled,
             subagentsDigestProvider = subagentsDigestProvider,
         )

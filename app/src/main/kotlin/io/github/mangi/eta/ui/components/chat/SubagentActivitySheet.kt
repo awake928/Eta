@@ -560,14 +560,9 @@ private fun SubagentInspectorContent(
         // 轻量用量摘要：单行克制展示，不打断主时间线阅读
         snapshot.usage?.let { usage ->
             val usageParts = buildList {
-                if (snapshot.stopReason == SubagentActivitySnapshot.STOP_TOKEN_BUDGET) {
-                    add(stringResource(R.string.sub_policy_budget))
-                }
                 if (usage.inputTokens > 0) {
                     add(stringResource(R.string.subagent_usage_input, formatExactTokenCount(usage.inputTokens)))
                 }
-                val uncached = usage.uncachedInput
-                add("${stringResource(R.string.sub_policy_sub)} ${formatExactTokenCount(uncached)}")
                 if (usage.cachedTokens > 0) {
                     add(stringResource(R.string.subagent_usage_cached, formatExactTokenCount(usage.cachedTokens)))
                 }

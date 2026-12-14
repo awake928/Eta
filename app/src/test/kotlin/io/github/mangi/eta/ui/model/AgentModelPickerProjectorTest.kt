@@ -369,9 +369,6 @@ class AgentModelPickerProjectorTest {
         assertEquals(5_000, stats.subagentPromptTokens)
         assertEquals(4_000, stats.subagentCachedTokens)
         assertEquals(300, stats.subagentOutputTokens)
-        assertEquals(500, stats.subagentUncachedTokens)
-        assertEquals(0, stats.lastTurnDelegatedTokens)
-        assertEquals(800, deriveSessionStatsSummary(messages.take(3)).lastTurnDelegatedTokens)
         // 总用量 = 普通轮次 (22000 + 400) + 压缩 (80500 + 1000) + 子智能体 (5000 + 300)
         assertEquals(109_200, stats.totalTokens)
     }

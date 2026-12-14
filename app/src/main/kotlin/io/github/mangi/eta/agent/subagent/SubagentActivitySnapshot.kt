@@ -34,14 +34,7 @@ internal data class SubagentUsageSnapshot(
     val outputTokens: Int = 0,
     val reasoningTokens: Int = 0,
     val llmMs: Long = 0L,
-) {
-    // Some providers report cache reads/writes separately from the raw input count.
-    val uncachedInput: Int
-        get() {
-            val cache = cachedTokens.toLong() + cacheWriteTokens
-            return if (inputTokens < cache) inputTokens.coerceAtLeast(0) else (inputTokens - cache).toInt()
-        }
-}
+)
 
 /**
  * Subagent 实时与持久化的结构化活动快照。
@@ -237,7 +230,6 @@ internal data class SubagentActivitySnapshot(
         const val STATUS_CANCELLED = "cancelled"
 
         const val STOP_COMPLETED = "completed"
-        const val STOP_TOKEN_BUDGET = "token_budget"
         const val STOP_MAX_STEPS = "max_steps"
         const val STOP_REPEAT_BREAKER = "repeat_breaker"
         const val STOP_MAX_TOKENS = "max_tokens"

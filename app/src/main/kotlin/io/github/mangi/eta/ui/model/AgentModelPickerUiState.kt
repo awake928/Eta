@@ -70,8 +70,6 @@ internal data class SessionStatsSummaryUi(
     val subagentPromptTokens: Int = 0,
     val subagentCachedTokens: Int = 0,
     val subagentOutputTokens: Int = 0,
-    val subagentUncachedTokens: Int = 0,
-    val lastTurnDelegatedTokens: Int = 0,
     val ttlOrPrefixMissTokens: Int = 0,
     val compactionRepayTokens: Int = 0,
     val hasTokenUsage: Boolean = false,
@@ -229,13 +227,10 @@ internal fun deriveSessionStatsSummary(messages: List<AgentChatMessageUi>): Sess
     var subagentPromptTokens = 0
     var subagentCachedTokens = 0
     var subagentOutputTokens = 0
-    var subagentUncachedTokens = 0
-    var lastTurnDelegatedTokens = 0
     var hasTokenUsage = false
 
     messages.forEach { message ->
         when (message) {
-            is UserMessageUi -> lastTurnDelegatedTokens = 0
             is AgentMessageUi -> {
                 val usage = message.usage ?: return@forEach
                 val turnSteps = (usage.stepCount ?: 1).coerceAtLeast(1)
@@ -304,8 +299,6 @@ internal fun deriveSessionStatsSummary(messages: List<AgentChatMessageUi>): Sess
                             subagentPromptTokens += subUsage.inputTokens
                             subagentCachedTokens += subUsage.cachedTokens
                             subagentOutputTokens += subUsage.outputTokens
-                            subagentUncachedTokens += subUsage.uncachedInput
-                            lastTurnDelegatedTokens += subUsage.uncachedInput + subUsage.outputTokens
                         }
                     }
                 }
@@ -351,8 +344,6 @@ internal fun deriveSessionStatsSummary(messages: List<AgentChatMessageUi>): Sess
         subagentPromptTokens = subagentPromptTokens,
         subagentCachedTokens = subagentCachedTokens,
         subagentOutputTokens = subagentOutputTokens,
-        subagentUncachedTokens = subagentUncachedTokens,
-        lastTurnDelegatedTokens = lastTurnDelegatedTokens,
         ttlOrPrefixMissTokens = diagnostics.attribution.ttlOrPrefixMissTokens,
         compactionRepayTokens = diagnostics.attribution.compactionRepayTokens,
         hasTokenUsage = hasTokenUsage,
