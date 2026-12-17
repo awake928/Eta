@@ -604,6 +604,7 @@ internal class AgentAppState(
         updateConversation(conversationId, existing.copy(isStreaming = true, isCompacting = checkpoint.operation == AgentRuntimeWire.OP_COMPACT))
         restoreRunEvents(runId, checkpoint.events, replayEpochMs = checkpoint.updatedAt)
         flushPendingRunDelta(runId)
+        val pendingInterruptedUsage = conversationsById[conversationId]?.liveTurnUsage?.usage
         updateRunTrace(runId) { messages ->
             val finalizedThinking = runMessageProjector.finalizeThinking(runId, messages)
             val finalizedText = runMessageProjector.finalizeText(runId, finalizedThinking)
@@ -616,15 +617,11 @@ internal class AgentAppState(
                         appContext.getString(R.string.ui_misc_compaction_interrupted),
                     ),
                 )
-                val noticeId = "interrupted-$runId"
-                if (interruptedTools.any { it.id == noticeId }) {
-                    interruptedTools
-                } else {
-                    interruptedTools + SystemNoticeMessageUi(
-                        id = noticeId,
-                        code = SystemNoticeCode.Interrupted,
-                    )
-                }
+                AgentRunMessageProjector.appendInterruptedNotice(
+                    runId = runId,
+                    messages = interruptedTools,
+                    pendingUsage = pendingInterruptedUsage,
+                )
             } else {
                 runMessageProjector.finalizeRun(runId, finalizedText)
             }
@@ -974,6 +971,14 @@ internal class AgentAppState(
     fun selectConversation(conversationId: String) {
         if (homeState.messageEdit != null) cancelMessageEdit()
         val state = conversationsById[conversationId] ?: return
+        if (conversationId == selectedConversationId &&
+            draftProjectId == null &&
+            state.isConversationLoaded &&
+            !conversationLoadFailed &&
+            homeState === state
+        ) {
+            return
+        }
         draftProjectId = null
         val selectionVersion = ++conversationSelectionVersion
         cancelHistoryPageLoad()
@@ -1072,46 +1077,89 @@ internal class AgentAppState(
         }
     }
 
-    fun loadEarlierMessages() = changeMessageWindow(loadEarlier = true)
+    fun loadEarlierMessages() {
+        val conversationId = selectedConversationId ?: return
+        if (historyPageJob?.isActive == true || !homeState.isConversationLoaded ||
+            !homeState.hasEarlierMessages || homeState.messageEdit != null) return
+        val snapshotStartIndex = homeState.messageStartIndex
+        val pageVersion = ++historyPageVersion
+        historyPageReleasesEarlier = false
+        historyLoadState = ConversationHistoryLoadState.Loading
+        historyPageJob = scope.launch {
+            try {
+                conversationLoadMutex.withLock {
+                    if (historyPageVersion != pageVersion || selectedConversationId != conversationId) return@withLock
+                    val page = AgentConversationStore.loadEarlierMessages(appContext, conversationId, snapshotStartIndex)
+                    if (historyPageVersion != pageVersion || selectedConversationId != conversationId) return@withLock
+                    val latest = conversationsById[conversationId] ?: return@withLock
+                    if (!latest.canPrependMessageWindowAt(snapshotStartIndex)) return@withLock
+                    // 读取不可变前缀期间尾部可能继续收到流式事件，必须以 latest 为基座前插，绝不覆盖流式尾部。
+                    val merged = latest.copy(
+                        messages = page.messages + latest.messages,
+                        messageStartIndex = page.startIndex,
+                        hasEarlierMessages = page.hasEarlierMessages,
+                        earlierStatsPrefix = page.earlierStatsPrefix,
+                    )
+                    updateConversation(conversationId, merged, updateTimestamp = false)
+                    enqueuePersistenceBaselinePrepend(
+                        conversationId = conversationId,
+                        earlierMessages = page.messages,
+                        expectedPreviousStartIndex = snapshotStartIndex,
+                        newStartIndex = page.startIndex,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                AndroidAgentLogger.error("Agent message page load failed: type=${failure.safeLogType()}")
+                if (historyPageVersion == pageVersion) {
+                    historyLoadState = ConversationHistoryLoadState.Failed
+                }
+            } finally {
+                if (historyPageVersion == pageVersion) {
+                    historyPageReleasesEarlier = false
+                    if (historyLoadState == ConversationHistoryLoadState.Loading) {
+                        historyLoadState = ConversationHistoryLoadState.Idle
+                    }
+                }
+            }
+        }
+    }
 
     fun updateHistoryViewport(atLatest: Boolean) {
         if (!atLatest) {
             if (historyPageReleasesEarlier) cancelHistoryPageLoad()
         } else if (AgentConversationStore.shouldReleaseEarlierMessages(homeState.messages.size)) {
-            changeMessageWindow(loadEarlier = false)
+            releaseEarlierMessages()
         }
     }
 
-    private fun changeMessageWindow(loadEarlier: Boolean) {
+    private fun releaseEarlierMessages() {
         val conversationId = selectedConversationId ?: return
         if (historyPageJob?.isActive == true || !homeState.isConversationLoaded ||
-            (loadEarlier && !homeState.hasEarlierMessages) ||
             homeState.isStreaming || homeState.messageEdit != null) return
         val pageVersion = ++historyPageVersion
-        historyPageReleasesEarlier = !loadEarlier
+        historyPageReleasesEarlier = true
         historyLoadState = ConversationHistoryLoadState.Loading
         historyPageJob = scope.launch {
             try {
                 conversationLoadMutex.withLock {
                     if (historyPageVersion != pageVersion) return@withLock
-                    // 翻页或释放旧页都先提交当前窗口，避免覆盖编辑结果或丢弃未保存的记录。
+                    // 释放旧页前先提交当前窗口，避免覆盖编辑结果或丢弃未保存的记录。
                     val state = conversationsById[conversationId] ?: return@withLock
                     val title = conversationTitles[conversationId].orEmpty()
                     val updatedAt = conversationUpdatedAt[conversationId] ?: 0L
                     check(persistConversations().await()) { "Conversation persistence failed" }
                     if (historyPageVersion != pageVersion) return@withLock
-                    val page = if (loadEarlier) {
-                        AgentConversationStore.loadEarlierMessages(appContext, conversationId, state.messageStartIndex)
-                    } else {
-                        AgentConversationStore.loadRecentMessages(appContext, conversationId)
-                    }
+                    val page = AgentConversationStore.loadRecentMessages(appContext, conversationId)
                     if (historyPageVersion != pageVersion) return@withLock
                     val current = conversationsById[conversationId] ?: return@withLock
                     if (!current.canReplaceMessageWindowOf(state)) return@withLock
                     val window = state.copy(
-                        messages = if (loadEarlier) page.messages + state.messages else page.messages,
+                        messages = page.messages,
                         messageStartIndex = page.startIndex,
                         hasEarlierMessages = page.hasEarlierMessages,
+                        earlierStatsPrefix = page.earlierStatsPrefix,
                     )
                     conversationPersistence.adoptConversation(
                         conversationId, window, title, updatedAt,
@@ -1123,15 +1171,13 @@ internal class AgentAppState(
                         messages = window.messages,
                         messageStartIndex = window.messageStartIndex,
                         hasEarlierMessages = window.hasEarlierMessages,
+                        earlierStatsPrefix = window.earlierStatsPrefix,
                     ), updateTimestamp = false)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                AndroidAgentLogger.error("Agent message page load failed: type=${failure.safeLogType()}")
-                if (historyPageVersion == pageVersion && loadEarlier) {
-                    historyLoadState = ConversationHistoryLoadState.Failed
-                }
+                AndroidAgentLogger.error("Agent message page release failed: type=${failure.safeLogType()}")
             } finally {
                 if (historyPageVersion == pageVersion) {
                     historyPageReleasesEarlier = false
@@ -2038,6 +2084,7 @@ internal class AgentAppState(
                 journal = state.journal.ifEmpty { state.history } + listOfNotNull(userHistoryMessage),
                 isCompacting = operation == AgentRuntimeWire.OP_COMPACT,
                 messages = messages,
+                liveTurnUsage = null,
                 messageEdit = null,
             )
         )
@@ -2232,13 +2279,22 @@ internal class AgentAppState(
         // 或中途的 Running 状态使已结束的思考重新展开、播放动画。
         Snapshot.withMutableSnapshot {
             flushPendingRunDelta(runId)
-            updateMessages(runId, updateTimestamp = false) { messages ->
-                runMessageProjector.resetForReplay(
-                    runId = runId,
-                    messages = messages,
-                    replaySupplementIndexes = events.filterIsInstance<AgentEvent.UserSupplementReceived>()
-                        .mapTo(mutableSetOf()) { it.index },
-                )
+            conversationIdForRun(runId)?.let { conversationId ->
+                conversationsById[conversationId]?.let { state ->
+                    updateConversation(
+                        conversationId = conversationId,
+                        state = state.copy(
+                            messages = runMessageProjector.resetForReplay(
+                                runId = runId,
+                                messages = state.messages,
+                                replaySupplementIndexes = events.filterIsInstance<AgentEvent.UserSupplementReceived>()
+                                    .mapTo(mutableSetOf()) { it.index },
+                            ),
+                            liveTurnUsage = null,
+                        ),
+                        updateTimestamp = false,
+                    )
+                }
             }
             events.forEach { event ->
                 applyRunEvent(runId, event, persistSupplement = false, replayEpochMs = replayEpochMs)
@@ -2340,16 +2396,43 @@ internal class AgentAppState(
             is AgentEvent.RunStarted -> if (runStore.isStopRequested(runId)) scope.launch(Dispatchers.IO) {
                 AgentRuntimeClient(appContext, AndroidAgentLogger).cancelRun(runId)
             }
-            // 流式增量与 Subagent 过程快照只刷新消息，不推进会话时间戳，也不重算侧栏摘要；其余可见变化两者都更新。
+            // 流式增量、Subagent 过程快照与在途用量只刷新当前会话投影，不推进会话时间戳，也不重算侧栏摘要。
             is AgentEvent.AssistantBlockDelta,
             is AgentEvent.SubagentProgress,
-            -> updateMessages(runId, updateTimestamp = false) { messages ->
-                runMessageProjector.applyEvent(runId, event, messages, replayEpochMs = replayEpochMs)
-            }
-            else -> updateRunTrace(runId) { messages ->
-                runMessageProjector.applyEvent(runId, event, messages, replayEpochMs = replayEpochMs)
-            }
+            is AgentEvent.UsageReceived,
+            -> projectRunEvent(runId, event, updateTimestamp = false, replayEpochMs = replayEpochMs)
+            else -> projectRunEvent(runId, event, updateTimestamp = true, replayEpochMs = replayEpochMs)
         }
+    }
+
+    private fun projectRunEvent(
+        runId: String,
+        event: AgentEvent,
+        updateTimestamp: Boolean,
+        replayEpochMs: Long? = null,
+    ) {
+        val conversationId = conversationIdForRun(runId) ?: return
+        val state = conversationsById[conversationId] ?: return
+        val projected = runMessageProjector.projectEvent(
+            runId = runId,
+            event = event,
+            messages = state.messages,
+            liveTurnUsage = state.liveTurnUsage,
+            replayEpochMs = replayEpochMs,
+        )
+        val messagesChanged = projected.messages !== state.messages
+        val usageChanged = projected.liveTurnUsage != state.liveTurnUsage
+        if (!messagesChanged && !usageChanged) return
+        val effectiveTimestamp = updateTimestamp && messagesChanged
+        updateConversation(
+            conversationId = conversationId,
+            state = state.copy(
+                messages = projected.messages,
+                liveTurnUsage = projected.liveTurnUsage,
+            ),
+            updateTimestamp = effectiveTimestamp,
+        )
+        if (effectiveTimestamp) refreshConversationSummaries()
     }
 
     private fun applyRunResult(
@@ -2378,20 +2461,26 @@ internal class AgentAppState(
         if (result.contextSnapshotRef.isBlank()) {
             applyConversationHistoryResult(runId, result.transcript, result.contextSnapshot, !result.ok || result.contextSnapshot != null)
         }
+        val pendingTurnUsage = conversationsById[completedConversationId]?.liveTurnUsage?.usage
         when {
             result.operation == AgentRuntimeWire.OP_COMPACT ||
-                conversationsById[conversationIdForRun(runId)]?.isCompacting == true -> updateMessages(runId) { messages ->
-                    AgentRunMessageProjector.mergeCompactionResultNotice(
-                        runId = runId,
-                        messages = messages,
-                        ok = result.ok,
-                        detail = if (result.ok) {
-                            appContext.getString(R.string.ui_misc_compaction_completed)
-                        } else {
-                            compactionErrorDetail ?: appContext.getString(R.string.ui_misc_compaction_failed)
-                        },
-                    )
+                conversationsById[conversationIdForRun(runId)]?.isCompacting == true -> {
+                conversationIdForRun(runId)?.let { id ->
+                    conversationsById[id]?.let { state ->
+                        val nextMessages = AgentRunMessageProjector.mergeCompactionResultNotice(
+                            runId = runId,
+                            messages = state.messages,
+                            ok = result.ok,
+                            detail = if (result.ok) {
+                                appContext.getString(R.string.ui_misc_compaction_completed)
+                            } else {
+                                compactionErrorDetail ?: appContext.getString(R.string.ui_misc_compaction_failed)
+                            },
+                        )
+                        updateConversation(id, state.copy(messages = nextMessages, liveTurnUsage = null))
+                    }
                 }
+            }
             else -> {
                 val notice = when {
                     result.ok && result.content.isNotBlank() -> null
@@ -2400,11 +2489,18 @@ internal class AgentAppState(
                         SystemNoticeCode.Stopped
                     else -> SystemNoticeCode.RuntimeFailed
                 }
-                updateMessages(runId) { messages ->
-                    AgentRunMessageProjector.applyResult(
-                        runId, messages, result.content, notice,
-                        detail = result.error.takeIf { notice == SystemNoticeCode.RuntimeFailed },
-                    )
+                conversationIdForRun(runId)?.let { id ->
+                    conversationsById[id]?.let { state ->
+                        val nextMessages = AgentRunMessageProjector.applyResult(
+                            runId = runId,
+                            messages = state.messages,
+                            content = result.content,
+                            notice = notice,
+                            detail = result.error.takeIf { notice == SystemNoticeCode.RuntimeFailed },
+                            pendingUsage = pendingTurnUsage,
+                        )
+                        updateConversation(id, state.copy(messages = nextMessages, liveTurnUsage = null))
+                    }
                 }
             }
         }
@@ -2556,13 +2652,18 @@ internal class AgentAppState(
         text: String,
         persist: Boolean = true,
     ) {
-        updateMessages(runId) { messages ->
-            val id = AgentPendingResultRecovery.supplementMessageId(runId, index)
-            if (messages.any { it.id == id }) {
-                messages
-            } else {
-                messages + UserMessageUi(id = id, content = text)
-            }
+        val conversationId = conversationIdForRun(runId) ?: return
+        val state = conversationsById[conversationId] ?: return
+        val id = AgentPendingResultRecovery.supplementMessageId(runId, index)
+        if (state.messages.none { it.id == id }) {
+            val settled = runMessageProjector.settleBeforeSupplement(runId, state.messages, state.liveTurnUsage)
+            updateConversation(
+                conversationId = conversationId,
+                state = state.copy(
+                    messages = settled.messages + UserMessageUi(id = id, content = text),
+                    liveTurnUsage = settled.liveTurnUsage,
+                ),
+            )
         }
         refreshConversationSummaries()
         if (persist) persistConversations()
@@ -2643,7 +2744,14 @@ internal class AgentAppState(
     private fun setConversationStreaming(runId: String, isStreaming: Boolean) {
         val conversationId = conversationIdForRun(runId) ?: return
         val state = conversationsById[conversationId] ?: return
-        updateConversation(conversationId, state.copy(isStreaming = isStreaming, isCompacting = state.isCompacting && isStreaming))
+        updateConversation(
+            conversationId,
+            state.copy(
+                isStreaming = isStreaming,
+                isCompacting = state.isCompacting && isStreaming,
+                liveTurnUsage = if (isStreaming) state.liveTurnUsage else null,
+            ),
+        )
     }
 
     private fun conversationIdForRun(runId: String): String? = runStore.conversationId(runId)
@@ -2680,6 +2788,33 @@ internal class AgentAppState(
                 projectNames = projectNames,
             ),
         )
+    }
+
+    private suspend fun awaitPendingPersistence() {
+        val current = synchronized(persistenceLock) { persistenceJob }
+        current?.join()
+    }
+
+    private fun enqueuePersistenceBaselinePrepend(
+        conversationId: String,
+        earlierMessages: List<AgentChatMessageUi>,
+        expectedPreviousStartIndex: Int,
+        newStartIndex: Int,
+    ) {
+        synchronized(persistenceLock) {
+            if (persistencePaused) return
+            val previous = persistenceJob
+            val persistence = conversationPersistence
+            persistenceJob = scope.launch(Dispatchers.IO) {
+                previous?.join()
+                persistence.prependEarlierMessages(
+                    id = conversationId,
+                    earlierMessages = earlierMessages,
+                    expectedPreviousStartIndex = expectedPreviousStartIndex,
+                    newStartIndex = newStartIndex,
+                )
+            }
+        }
     }
 
     private fun persistConversations(onSaved: (() -> Unit)? = null): Deferred<Boolean> {
@@ -2742,6 +2877,9 @@ internal class AgentAppState(
 internal data class MessageRevisionImpact(
     val laterTurnCount: Int,
 )
+
+private fun AgentChatHomeUiState.canPrependMessageWindowAt(expectedStartIndex: Int): Boolean =
+    isConversationLoaded && messageEdit == null && messageStartIndex == expectedStartIndex
 
 private fun AgentChatHomeUiState.canReplaceMessageWindowOf(saved: AgentChatHomeUiState): Boolean =
     isConversationLoaded && !isStreaming && messageEdit == null &&

@@ -130,12 +130,11 @@ class ConversationPanePanelTest {
                 AgentAppTheme(appearance = appearance) {
                     composedQuery = paneState.searchQuery
                     composedAttention = hasPermissionAttention
+                    val paneController = rememberConversationPaneState(initialOpen = true)
                     ConversationSidePaneScaffold(
                         state = paneState,
-                        visible = true,
+                        paneState = paneController,
                         backHandlerEnabled = true,
-                        onOpen = {},
-                        onDismiss = {},
                         onSearchChange = { query ->
                             paneState = paneState.copy(searchQuery = query)
                         },
@@ -147,11 +146,8 @@ class ConversationPanePanelTest {
                         onConversationDelete = {},
                         onOpenSettings = { settingsClicks++ },
                         onOpenModelProviders = { modelsClicks++ },
-                        onOpenTools = {},
-                        onOpenSkills = {},
                         onOpenScheduledTasks = { scheduledTasksClicks++ },
                         onOpenPermissions = { permissionsClicks++ },
-                        activeModelLabel = "claude-sonnet-4",
                         hasPermissionAttention = hasPermissionAttention,
                     ) {
                         Box(Modifier.fillMaxSize())
@@ -279,10 +275,8 @@ class ConversationPanePanelTest {
                             selectedConversationId = conversations.firstOrNull()?.id,
                             searchQuery = "",
                         ),
-                        visible = true,
+                        paneState = rememberConversationPaneState(initialOpen = true),
                         backHandlerEnabled = true,
-                        onOpen = {},
-                        onDismiss = {},
                         onSearchChange = {},
                         onNewConversation = {},
                         onConversationSelected = {},
@@ -292,8 +286,6 @@ class ConversationPanePanelTest {
                         onConversationDelete = {},
                         onOpenSettings = {},
                         onOpenModelProviders = {},
-                        onOpenTools = {},
-                        onOpenSkills = {},
                         onOpenPermissions = {},
                     ) {
                         Box(Modifier.fillMaxSize())
@@ -347,7 +339,7 @@ class ConversationPanePanelTest {
                 searchQuery = "",
             ),
         )
-        var paneDismissCount = 0
+        val paneController = ConversationPaneState(initialOpen = true)
         var permissionsClicks = 0
         var settingsClicks = 0
 
@@ -356,10 +348,8 @@ class ConversationPanePanelTest {
                 AgentAppTheme(appearance = AppearanceSettings(themeMode = AppearanceThemeMode.LIGHT)) {
                     ConversationSidePaneScaffold(
                         state = paneState,
-                        visible = true,
+                        paneState = paneController,
                         backHandlerEnabled = true,
-                        onOpen = {},
-                        onDismiss = { paneDismissCount++ },
                         onSearchChange = { query -> paneState = paneState.copy(searchQuery = query) },
                         onNewConversation = {},
                         onConversationSelected = {},
@@ -369,10 +359,7 @@ class ConversationPanePanelTest {
                         onConversationDelete = {},
                         onOpenSettings = { settingsClicks++ },
                         onOpenModelProviders = {},
-                        onOpenTools = {},
-                        onOpenSkills = {},
                         onOpenPermissions = { permissionsClicks++ },
-                        activeModelLabel = "claude-sonnet-4",
                         hasPermissionAttention = false,
                     ) {
                         Box(Modifier.fillMaxSize())
@@ -422,11 +409,10 @@ class ConversationPanePanelTest {
             }
             searchInputAgain.config[SemanticsActions.OnClick].action?.invoke()
             repeat(12) { pumpFrames(activity, frameClock) }
-            val previousDismiss = paneDismissCount
             activity.onBackPressedDispatcher.onBackPressed()
             repeat(12) { pumpFrames(activity, frameClock) }
 
-            assertEquals("Back while searching should not dismiss side pane", previousDismiss, paneDismissCount)
+            assertTrue("Back while searching should not dismiss side pane", paneController.isOpen)
             val afterBackTexts = collectAllTexts(activity)
             assertTrue("Permissions button should return after back", afterBackTexts.any { it == permissionsLabel })
             assertTrue("Settings button should return after back", afterBackTexts.any { it == settingsLabel })
@@ -475,7 +461,7 @@ class ConversationPanePanelTest {
                 searchQuery = "",
             ),
         )
-        var paneDismissCount = 0
+        val paneController = ConversationPaneState(initialOpen = true)
         var deletedIds: List<String> = emptyList()
 
         try {
@@ -483,10 +469,8 @@ class ConversationPanePanelTest {
                 AgentAppTheme(appearance = AppearanceSettings(themeMode = AppearanceThemeMode.LIGHT)) {
                     ConversationSidePaneScaffold(
                         state = paneState,
-                        visible = true,
+                        paneState = paneController,
                         backHandlerEnabled = true,
-                        onOpen = {},
-                        onDismiss = { paneDismissCount++ },
                         onSearchChange = {},
                         onNewConversation = {},
                         onConversationSelected = {},
@@ -503,8 +487,6 @@ class ConversationPanePanelTest {
                         },
                         onOpenSettings = {},
                         onOpenModelProviders = {},
-                        onOpenTools = {},
-                        onOpenSkills = {},
                         onOpenPermissions = {},
                     ) {
                         Box(Modifier.fillMaxSize())
@@ -555,7 +537,7 @@ class ConversationPanePanelTest {
             repeat(6) { pumpFrames(activity, frameClock) }
 
             assertEquals(listOf("conv-1", "conv-2"), deletedIds)
-            assertEquals(0, paneDismissCount)
+            assertTrue("Multi-select batch delete should keep side pane open", paneController.isOpen)
             assertFalse("Should exit selection mode after confirm", collectAllTexts(activity).any { it == selectAllLabel })
         } finally {
             recomposer.cancel()
@@ -619,10 +601,8 @@ class ConversationPanePanelTest {
                 AgentAppTheme(appearance = AppearanceSettings(themeMode = AppearanceThemeMode.LIGHT)) {
                     ConversationSidePaneScaffold(
                         state = paneState,
-                        visible = true,
+                        paneState = rememberConversationPaneState(initialOpen = true),
                         backHandlerEnabled = true,
-                        onOpen = {},
-                        onDismiss = {},
                         onSearchChange = {},
                         onNewConversation = {},
                         onConversationSelected = { selectedConversationId = it },
@@ -638,8 +618,6 @@ class ConversationPanePanelTest {
                         },
                         onOpenSettings = {},
                         onOpenModelProviders = {},
-                        onOpenTools = {},
-                        onOpenSkills = {},
                         onOpenPermissions = {},
                     ) {
                         Box(Modifier.fillMaxSize())

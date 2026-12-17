@@ -2,10 +2,12 @@ package io.github.mangi.eta.ui.screens.providers
 
 import androidx.compose.runtime.saveable.mapSaver
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.model.provider.CustomBodyFilter
 import io.github.mangi.eta.agent.model.provider.CustomHeaderFilter
 import io.github.mangi.eta.agent.model.provider.ProviderUrls
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.ApiProtocol
+import io.github.mangi.eta.data.model.CustomBody
 import io.github.mangi.eta.data.model.CustomHeader
 import io.github.mangi.eta.data.model.CustomProviderSetting
 import io.github.mangi.eta.data.model.GeminiEndpointMode
@@ -37,6 +39,7 @@ internal data class ProviderConfigDraft(
     val hostedWebSearchEnabled: Boolean,
     val anthropicVersion: String,
     val headers: List<ProviderHeaderDraft> = emptyList(),
+    val customBodyJson: String = "",
     val authMode: String = ProviderAuthModes.API_KEY,
     val vertexProject: String = "",
     val vertexLocation: String = GeminiProviderSetting.DEFAULT_VERTEX_LOCATION,
@@ -46,6 +49,7 @@ internal data class ProviderConfigDraft(
             val profile = ProviderConnectionProfile.forAuthMode(provider.authMode)
             return ProviderConfigDraft(
                 headers = provider.customHeaders.map { ProviderHeaderDraft(header = it) },
+                customBodyJson = CustomBodyFilter.formatJsonObject(provider.customBody),
                 name = provider.name,
                 baseUrl = profile?.baseUrl ?: provider.baseUrl,
                 apiKey = provider.apiKey,
@@ -69,6 +73,7 @@ internal val ProviderConfigDraftSaver = mapSaver(
     save = { draft ->
         mapOf(
             "headers" to ArrayList(draft.headers.flatMap { listOf(it.id, it.header.name, it.header.value) }),
+            "customBodyJson" to draft.customBodyJson,
             "name" to draft.name,
             "baseUrl" to draft.baseUrl,
             "apiKey" to draft.apiKey,
@@ -87,6 +92,7 @@ internal val ProviderConfigDraftSaver = mapSaver(
             headers = (state["headers"] as? List<*>)?.chunked(3)?.map {
                 ProviderHeaderDraft(it[0] as String, CustomHeader(it[1] as String, it[2] as String))
             }.orEmpty(),
+            customBodyJson = state["customBodyJson"] as? String ?: "",
             name = state.getValue("name") as String,
             baseUrl = state.getValue("baseUrl") as String,
             apiKey = state.getValue("apiKey") as String,
@@ -122,6 +128,7 @@ internal fun buildUpdatedProvider(
     hostedWebSearchEnabled: Boolean,
     anthropicVersion: String,
     customHeaders: List<CustomHeader>,
+    customBody: List<CustomBody> = source.customBody,
     authMode: String = source.authMode,
     vertexProject: String = "",
     vertexLocation: String = GeminiProviderSetting.DEFAULT_VERTEX_LOCATION,
@@ -147,7 +154,7 @@ internal fun buildUpdatedProvider(
                 systemPrompt = prompt,
                 models = source.models,
                 customHeaders = trimmedHeaders,
-                customBody = source.customBody,
+                customBody = customBody,
                 createdAt = source.createdAt,
                 endpointMode = profile.endpointMode,
                 hostedWebSearchEnabled = hostedWebSearchEnabled,
@@ -166,7 +173,7 @@ internal fun buildUpdatedProvider(
                 systemPrompt = prompt,
                 models = source.models,
                 customHeaders = trimmedHeaders,
-                customBody = source.customBody,
+                customBody = customBody,
                 createdAt = source.createdAt,
                 endpointMode = profile.endpointMode,
                 hostedWebSearchEnabled = hostedWebSearchEnabled,
@@ -194,7 +201,7 @@ internal fun buildUpdatedProvider(
             systemPrompt = prompt,
             models = source.models,
             customHeaders = trimmedHeaders,
-            customBody = source.customBody,
+            customBody = customBody,
             createdAt = source.createdAt,
             anthropicVersion = anthropicVersion.trim().ifBlank { AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION },
             authMode = authMode,
@@ -213,7 +220,7 @@ internal fun buildUpdatedProvider(
             systemPrompt = prompt,
             models = source.models,
             customHeaders = trimmedHeaders,
-            customBody = source.customBody,
+            customBody = customBody,
             createdAt = source.createdAt,
             hostedWebSearchEnabled = effectiveWebSearch,
             endpointMode = protocol.geminiEndpointMode,
@@ -234,7 +241,7 @@ internal fun buildUpdatedProvider(
                 systemPrompt = prompt,
                 models = source.models,
                 customHeaders = trimmedHeaders,
-                customBody = source.customBody,
+                customBody = customBody,
                 createdAt = source.createdAt,
                 endpointMode = protocol.openAiEndpointMode,
                 hostedWebSearchEnabled = effectiveWebSearch,
@@ -253,7 +260,7 @@ internal fun buildUpdatedProvider(
                 systemPrompt = prompt,
                 models = source.models,
                 customHeaders = trimmedHeaders,
-                customBody = source.customBody,
+                customBody = customBody,
                 createdAt = source.createdAt,
                 endpointMode = protocol.openAiEndpointMode,
                 hostedWebSearchEnabled = effectiveWebSearch,
@@ -263,21 +270,28 @@ internal fun buildUpdatedProvider(
     }
 }
 
-internal fun ProviderConfigDraft.toProvider(source: ProviderSetting): ProviderSetting = buildUpdatedProvider(
-    source = source,
-    name = name,
-    baseUrl = baseUrl,
-    apiKey = apiKey,
-    systemPrompt = systemPrompt,
-    isEnabled = isEnabled,
-    protocol = protocol,
-    hostedWebSearchEnabled = hostedWebSearchEnabled,
-    anthropicVersion = anthropicVersion,
-    customHeaders = headers.map { it.header },
-    authMode = authMode,
-    vertexProject = vertexProject,
-    vertexLocation = vertexLocation,
-)
+internal fun ProviderConfigDraft.toProvider(source: ProviderSetting): ProviderSetting {
+    val parsedCustomBody = when (val parsed = CustomBodyFilter.parseJsonObject(customBodyJson)) {
+        is CustomBodyFilter.ParseResult.Valid -> parsed.entries
+        is CustomBodyFilter.ParseResult.Invalid -> source.customBody
+    }
+    return buildUpdatedProvider(
+        source = source,
+        name = name,
+        baseUrl = baseUrl,
+        apiKey = apiKey,
+        systemPrompt = systemPrompt,
+        isEnabled = isEnabled,
+        protocol = protocol,
+        hostedWebSearchEnabled = hostedWebSearchEnabled,
+        anthropicVersion = anthropicVersion,
+        customHeaders = headers.map { it.header },
+        customBody = parsedCustomBody,
+        authMode = authMode,
+        vertexProject = vertexProject,
+        vertexLocation = vertexLocation,
+    )
+}
 
 internal fun ProviderConfigDraft.withProtocol(
     next: ApiProtocol,
@@ -346,4 +360,5 @@ internal fun validateProviderDraft(context: android.content.Context, draft: Prov
         }
     }
     return CustomHeaderFilter.validationError(draft.headers.map { it.header })
+        ?: customBodyValidationMessage(context, draft.customBodyJson)
 }
