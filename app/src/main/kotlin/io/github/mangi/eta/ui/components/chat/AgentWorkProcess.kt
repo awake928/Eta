@@ -63,6 +63,8 @@ import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
+import io.github.mangi.eta.ui.model.SystemNoticeCode
+import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
@@ -74,6 +76,7 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Maintenance
 import top.yukonga.miuix.kmp.icon.symbol.MemoryFunction
 import top.yukonga.miuix.kmp.icon.symbol.MultiSelect
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -101,7 +104,8 @@ internal fun AgentWorkProcess(
 ) {
     val running = messages.any { message ->
         (message is ThinkingMessageUi && message.isStreaming) ||
-            (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running)
+            (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running) ||
+            (message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ModelRetry && message.running)
     }
     val steps = remember(messages) { messages.toWorkSteps() }
     // null 表示自动模式；用户点过之后只认手动选择。
@@ -160,6 +164,9 @@ private fun AgentWorkHeader(
     val runningTool = messages.lastOrNull { message ->
         message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running
     } as? ToolActivityMessageUi
+    val activeRetry = messages.lastOrNull { message ->
+        message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ModelRetry && message.running
+    } as? SystemNoticeMessageUi
     val summary = remember(messages) { messages.workSummary() }
     val text = when {
         runningTool != null -> {
@@ -187,6 +194,7 @@ private fun AgentWorkHeader(
                 summary.toolCount,
             ) + " · " + actionLabel
         }
+        activeRetry != null -> rememberModelRetryStatusText(activeRetry)
         working -> stringResource(R.string.work_analyzing)
         else -> workSummaryText(summary)
     }
@@ -204,6 +212,7 @@ private fun AgentWorkHeader(
         Box(modifier = Modifier.width(WorkGutterWidth), contentAlignment = Alignment.Center) {
             val headerIcon = when {
                 runningTool != null -> iconForTool(runningTool.toolName)
+                activeRetry != null -> MiuixIcons.Symbol.Refresh
                 working -> MiuixIcons.Symbol.MemoryFunction
                 else -> MiuixIcons.Symbol.MultiSelect
             }
@@ -307,6 +316,16 @@ private fun AgentWorkStepNode(
                     showBrowserShortcut = false,
                     compact = true,
                 )
+            }
+
+            is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ModelRetry) {
+                WorkTimelineNode(
+                    icon = MiuixIcons.Symbol.Refresh,
+                    tone = if (message.running) WorkNodeTone.Running else WorkNodeTone.Done,
+                    isLast = isLast,
+                ) {
+                    ModelRetryInlineRow(message = message)
+                }
             }
 
             else -> Unit

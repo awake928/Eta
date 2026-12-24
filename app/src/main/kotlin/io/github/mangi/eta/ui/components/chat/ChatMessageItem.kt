@@ -314,10 +314,16 @@ internal fun ChatMessageItem(
             onRegenerate = { onRegenerateMessage(message.id) },
             modifier = modifier,
         )
-        is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
-            ContextCompactionMarker(message = message, modifier = modifier)
-        } else {
-            AgentMessageBlock(
+        is SystemNoticeMessageUi -> when (message.code) {
+            SystemNoticeCode.ContextCompaction ->
+                ContextCompactionMarker(message = message, modifier = modifier)
+            SystemNoticeCode.ModelRetry ->
+                ModelRetryStandaloneRow(
+                    message = message,
+                    assistantOverlay = assistantOverlay,
+                    modifier = modifier,
+                )
+            else -> AgentMessageBlock(
                 message = AgentMessageUi(
                     id = message.id,
                     content = buildString {
