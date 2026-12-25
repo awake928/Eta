@@ -351,7 +351,7 @@ internal object RemoteModelFetcher {
         if (modelId.isBlank()) return null
         val architecture = this["architecture"]?.jsonObjectOrNull()
         val supportedParameters = stringList("supported_parameters", "supportedParameters").orEmpty()
-        val reasoningMetadata = this["reasoning"]?.jsonObjectOrNull()
+        val reasoningMetadata = normalizeReasoningMetadata(this["reasoning"]?.jsonObjectOrNull())
         return Model(
             id = UUID.randomUUID().toString(),
             modelId = modelId,
@@ -442,6 +442,28 @@ internal object RemoteModelFetcher {
             structuredOutput = capabilities?.capabilitySupported("structured_outputs")
                 ?: base.structuredOutput,
         )
+    }
+
+    /**
+     * Kimi 的 /models 把推理档位放在 reasoning.effort（valid / default），
+     * 与通用的 supported_efforts 字段不同；这里先归一化，避免丢弃档位信息。
+     */
+    private fun normalizeReasoningMetadata(metadata: JsonObject?): JsonObject? {
+        if (metadata == null) return null
+        if (metadata["supported_efforts"] != null || metadata["supportedEfforts"] != null) return metadata
+        val effort = metadata["effort"]?.jsonObjectOrNull() ?: return metadata
+        val valid = effort["valid"]?.jsonArrayOrNull()
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: return metadata
+        val result = metadata.toMutableMap()
+        result["supported_efforts"] = JsonArray(valid.map { JsonPrimitive(it) })
+        effort["default"]?.let { result["default_effort"] = it }
+        result["default_enabled"] = JsonPrimitive(true)
+        val thinkingOnly = (metadata["type"] as? JsonPrimitive)?.contentOrNull == "only"
+        if (thinkingOnly) result["mandatory"] = JsonPrimitive(true)
+        return JsonObject(result)
     }
 
     private fun JsonObject.parseReasoningCapabilities(
