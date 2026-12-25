@@ -31,8 +31,10 @@ internal object ProviderAuthModes {
     const val API_KEY = "api_key"
     const val OPENAI_CHATGPT = "openai_chatgpt"
     const val XAI_GROK = "xai_grok"
+    const val KIMI_CODE = "kimi_code"
 
-    fun isOAuth(mode: String): Boolean = mode == OPENAI_CHATGPT || mode == XAI_GROK
+    fun isOAuth(mode: String): Boolean =
+        mode == OPENAI_CHATGPT || mode == XAI_GROK || mode == KIMI_CODE
 }
 
 internal object ProviderSourceTypes {

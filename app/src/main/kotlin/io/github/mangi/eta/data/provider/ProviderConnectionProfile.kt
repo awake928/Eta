@@ -30,6 +30,12 @@ internal enum class ProviderConnectionProfile(
         "https://cli-chat-proxy.grok.com/v1",
         OpenAiEndpointMode.RESPONSES,
         ProviderSourceTypes.XAI,
+    ),
+    KIMI_CODE(
+        ProviderAuthModes.KIMI_CODE,
+        "https://api.kimi.com/coding/v1",
+        OpenAiEndpointMode.CHAT_COMPLETIONS,
+        ProviderSourceTypes.MOONSHOT,
     );
 
     val providerType: String get() = ProviderTypes.OPENAI_COMPATIBLE
@@ -54,6 +60,7 @@ internal enum class ProviderConnectionProfile(
             ProviderAuthModes.API_KEY -> null
             ProviderAuthModes.OPENAI_CHATGPT -> OPENAI_CODEX
             ProviderAuthModes.XAI_GROK -> XAI_GROK
+            ProviderAuthModes.KIMI_CODE -> KIMI_CODE
             else -> error("不支持的服务商认证方式")
         }
     }

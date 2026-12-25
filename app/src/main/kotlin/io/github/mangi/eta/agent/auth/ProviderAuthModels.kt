@@ -5,6 +5,12 @@ import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import kotlinx.serialization.Serializable
 
+/** Kimi Code 订阅的 OAuth 客户端与本地账号标识；令牌接口不返回 id_token，账号主体由客户端标识。 */
+internal object ProviderAuthConstants {
+    const val KIMI_CLIENT_ID = "17e5f671-d194-4dfb-9706-5516cb48c098"
+    const val KIMI_SUBJECT = "kimi-code"
+}
+
 internal data class ProviderAccountSummary(
     val email: String?,
     val displayName: String?,
@@ -45,6 +51,7 @@ internal data class ProviderCredential(
         get() = when (authMode) {
             ProviderAuthModes.OPENAI_CHATGPT -> clientId == CodexOAuth.CLIENT_ID && !accountId.isNullOrBlank()
             ProviderAuthModes.XAI_GROK -> "grok-cli:access" in scopes
+            ProviderAuthModes.KIMI_CODE -> clientId == ProviderAuthConstants.KIMI_CLIENT_ID
             else -> false
         }
 
@@ -76,6 +83,13 @@ internal enum class OAuthProvider(
         "https://auth.x.ai/oauth2/token",
         "https://auth.x.ai/oauth2/revoke",
         "ES256",
+    ),
+    KIMI(
+        ProviderAuthModes.KIMI_CODE,
+        "https://auth.kimi.com",
+        "https://auth.kimi.com/api/oauth/token",
+        null,
+        "RS256",
     );
 
     val jwksUrl: String get() = "$issuer/.well-known/jwks.json"

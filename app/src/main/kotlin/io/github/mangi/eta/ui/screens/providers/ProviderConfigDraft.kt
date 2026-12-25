@@ -309,6 +309,7 @@ internal fun providerAccountAuthMode(provider: ProviderSetting): String? {
         return when (provider.id) {
             BuiltinProviders.OPENAI_ID -> ProviderAuthModes.OPENAI_CHATGPT
             BuiltinProviders.XAI_ID -> ProviderAuthModes.XAI_GROK
+            BuiltinProviders.KIMI_ID -> ProviderAuthModes.KIMI_CODE
             else -> null
         }
     }
@@ -338,7 +339,12 @@ internal fun ProviderConfigDraft.withAuthMode(mode: String, provider: ProviderSe
         protocol = original.protocol,
     )
     val apiProvider = checkNotNull(BuiltinProviders.providerById(
-        if (authMode == ProviderAuthModes.XAI_GROK) BuiltinProviders.XAI_ID else BuiltinProviders.OPENAI_ID,
+        when {
+            authMode == ProviderAuthModes.XAI_GROK -> BuiltinProviders.XAI_ID
+            authMode == ProviderAuthModes.KIMI_CODE -> BuiltinProviders.KIMI_ID
+            provider.isBuiltIn -> provider.id
+            else -> BuiltinProviders.OPENAI_ID
+        },
     ))
     return copy(
         authMode = mode,

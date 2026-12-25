@@ -37,7 +37,11 @@ internal fun ProviderAccountControls(
     val account = state.account
     val loggedIn = account != null && !account.needsReauthentication
     val needsLogin = !loggedIn || !account.planEnabled
-    val brand = if (authMode == ProviderAuthModes.XAI_GROK) "Grok" else "Codex"
+    val brand = when (authMode) {
+        ProviderAuthModes.XAI_GROK -> "Grok"
+        ProviderAuthModes.KIMI_CODE -> "Kimi"
+        else -> "Codex"
+    }
     val title = account?.email ?: account?.displayName ?: stringResource(R.string.provider_i18n_account_title, brand)
     val summary = browserError ?: state.message ?: when (state.phase) {
         ProviderLoginPhase.Loading -> stringResource(R.string.provider_i18n_login_loading)
@@ -49,15 +53,16 @@ internal fun ProviderAccountControls(
         ProviderLoginPhase.SyncingModels -> stringResource(R.string.provider_i18n_login_syncing_models)
         ProviderLoginPhase.Idle -> when {
             account == null -> stringResource(
-                if (authMode == ProviderAuthModes.OPENAI_CHATGPT) {
-                    R.string.provider_i18n_login_chatgpt_hint
-                } else {
-                    R.string.provider_i18n_login_grok_hint
+                when (authMode) {
+                    ProviderAuthModes.OPENAI_CHATGPT -> R.string.provider_i18n_login_chatgpt_hint
+                    ProviderAuthModes.KIMI_CODE -> R.string.provider_i18n_login_kimi_hint
+                    else -> R.string.provider_i18n_login_grok_hint
                 },
             )
             account.needsReauthentication -> stringResource(R.string.provider_i18n_login_reauth)
             !account.planEnabled -> stringResource(R.string.provider_i18n_login_plan_disabled)
             authMode == ProviderAuthModes.OPENAI_CHATGPT -> stringResource(R.string.provider_i18n_logged_in_codex)
+            authMode == ProviderAuthModes.KIMI_CODE -> stringResource(R.string.provider_i18n_logged_in_kimi)
             else -> stringResource(R.string.provider_i18n_logged_in_grok)
         }
     }

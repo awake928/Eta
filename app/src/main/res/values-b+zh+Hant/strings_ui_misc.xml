@@ -101,10 +101,12 @@
   <string name="provider_i18n_login_browser_prompt">請在瀏覽器中完成授權</string>
   <string name="provider_i18n_login_syncing_models">登入成功，正在拉取最新模型…</string>
   <string name="provider_i18n_login_chatgpt_hint">使用 ChatGPT 帳號登入 Codex</string>
+  <string name="provider_i18n_login_kimi_hint">使用 Kimi 帳號登入 Kimi Code 訂閱</string>
   <string name="provider_i18n_login_grok_hint">登入後使用 Grok 訂閱額度</string>
   <string name="provider_i18n_login_reauth">請重新登入</string>
   <string name="provider_i18n_login_plan_disabled">帳號尚未授予模型呼叫權限</string>
   <string name="provider_i18n_logged_in_codex">已登入 Codex</string>
+  <string name="provider_i18n_logged_in_kimi">已登入 Kimi Code</string>
   <string name="provider_i18n_logged_in_grok">已登入 Grok</string>
   <string name="provider_i18n_open_browser">開啟瀏覽器</string>
   <string name="provider_i18n_reauthorize">重新授權</string>

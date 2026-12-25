@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.auth
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.data.model.ProviderAuthModes
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -31,6 +32,7 @@ internal class LiveProviderOAuthClient(
     ): ProviderCredential = when (provider) {
         OAuthProvider.OPENAI -> loginCodex(controller, onPrompt)
         OAuthProvider.XAI -> loginXai(controller, onPrompt)
+        OAuthProvider.KIMI -> loginKimi(controller, onPrompt)
     }
 
     private fun loginCodex(
@@ -139,12 +141,97 @@ internal class LiveProviderOAuthClient(
         }
     }
 
+    /** Kimi Code 订阅：设备码流程，令牌响应不含 id_token，账号主体固定为客户端标识。 */
+    private fun loginKimi(controller: AgentRunController, onPrompt: (ProviderLoginPrompt) -> Unit): ProviderCredential {
+        val authorization = http.post("https://auth.kimi.com/api/oauth/device_authorization", mapOf(
+            "client_id" to ProviderAuthConstants.KIMI_CLIENT_ID,
+        ), controller)
+        requireSuccess(authorization)
+        val json = authorization.json
+        val deviceCode = requiredString(json, "device_code")
+        val userCode = requiredString(json, "user_code").also { requireProtocol(it.length <= 128) }
+        val verificationUri = json.optString("verification_uri_complete").ifBlank { requiredString(json, "verification_uri") }
+        val url = verificationUri.toHttpUrlOrNull()
+        requireProtocol(url != null && url.isHttps && url.port == 443 && url.username.isEmpty() && url.password.isEmpty() &&
+            url.host in setOf("www.kimi.com", "kimi.com", "auth.kimi.com"))
+        val expiresIn = positiveSeconds(json, "expires_in")
+        var intervalSeconds = if (json.has("interval")) positiveSeconds(json, "interval") else 5L
+        val deadline = monotonicNow() + expiresIn * 1_000_000_000
+        onPrompt(ProviderLoginPrompt(verificationUri, userCode))
+        while (true) {
+            val remaining = (deadline - monotonicNow()) / 1_000_000
+            if (remaining <= 0) throw ProviderAuthException(
+                "oauth_login_expired",
+                AppStrings.get(R.string.auth_err_code_expired, "验证码已过期，请重新登录"),
+            )
+            waitForPoll(controller, minOf(intervalSeconds * 1_000, remaining))
+            controller.throwIfCancelled()
+            if (monotonicNow() >= deadline) throw ProviderAuthException(
+                "oauth_login_expired",
+                AppStrings.get(R.string.auth_err_code_expired, "验证码已过期，请重新登录"),
+            )
+            val response = try {
+                http.post(OAuthProvider.KIMI.tokenEndpoint, mapOf(
+                    "grant_type" to "urn:ietf:params:oauth:grant-type:device_code",
+                    "client_id" to ProviderAuthConstants.KIMI_CLIENT_ID,
+                    "device_code" to deviceCode,
+                ), controller)
+            } catch (error: ProviderAuthException) {
+                if (error.code != "oauth_network_error") throw error
+                intervalSeconds = maxOf(intervalSeconds, (intervalSeconds * 2).coerceAtMost(120))
+                continue
+            }
+            if (response.successful) return kimiCredential(response.json)
+            when (response.errorCode) {
+                "authorization_pending" -> Unit
+                "slow_down" -> intervalSeconds += 5
+                "access_denied" -> throw ProviderAuthException(
+                    "oauth_access_denied",
+                    AppStrings.get(R.string.auth_err_access_denied, "登录未获授权"),
+                )
+                "expired_token" -> throw ProviderAuthException(
+                    "oauth_login_expired",
+                    AppStrings.get(R.string.auth_err_code_expired, "验证码已过期，请重新登录"),
+                )
+                else -> requireSuccess(response)
+            }
+        }
+    }
+
+    private fun kimiCredential(
+        json: JSONObject,
+        previous: ProviderCredential? = null,
+        refreshing: Boolean = false,
+    ): ProviderCredential {
+        val accessToken = requiredString(json, "access_token")
+        json.optString("token_type").takeIf { it.isNotBlank() && it != "null" }
+            ?.let { requireProtocol(it.equals("Bearer", ignoreCase = true)) }
+        val expiresIn = positiveSeconds(json, "expires_in")
+        val refreshToken = json.optString("refresh_token").takeIf { it.isNotBlank() && it != "null" }
+            ?: if (refreshing) previous?.refreshToken.orEmpty() else ""
+        val scope = json.optString("scope").takeIf { it.isNotBlank() && it != "null" }
+        val scopes = scope?.split(' ')?.filter(String::isNotBlank)?.toSet()
+            ?: if (refreshing) previous?.scopes ?: emptySet() else setOf("kimi-code")
+        return ProviderCredential(
+            authMode = ProviderAuthModes.KIMI_CODE,
+            clientId = ProviderAuthConstants.KIMI_CLIENT_ID,
+            subject = ProviderAuthConstants.KIMI_SUBJECT,
+            accessToken = accessToken,
+            refreshToken = refreshToken,
+            expiresAt = System.currentTimeMillis() + expiresIn * 1_000,
+            scopes = scopes,
+        )
+    }
+
     override fun refresh(credential: ProviderCredential, controller: AgentRunController): ProviderCredential {
         val provider = OAuthProvider.fromAuthMode(credential.authMode)
         val form = mapOf("grant_type" to "refresh_token", "client_id" to credential.clientId,
             "refresh_token" to credential.refreshToken)
         val response = http.post(provider.tokenEndpoint, form, controller)
         requireSuccess(response)
+        if (provider == OAuthProvider.KIMI) {
+            return kimiCredential(response.json, previous = credential, refreshing = true)
+        }
         return credential(response.json, provider, credential.clientId, null, controller, credential, refreshing = true)
     }
 
