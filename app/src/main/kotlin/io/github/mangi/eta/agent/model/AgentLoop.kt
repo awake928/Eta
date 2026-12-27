@@ -160,8 +160,6 @@ internal class AgentLoop(
                 precedingTools ?: tools
             } else {
                 toolsForRound?.invoke() ?: tools
-            } else {
-                toolsForRound?.invoke() ?: tools
             }
             precedingTools = roundTools
             availableToolNames = roundTools.mapTo(mutableSetOf()) { it.name }

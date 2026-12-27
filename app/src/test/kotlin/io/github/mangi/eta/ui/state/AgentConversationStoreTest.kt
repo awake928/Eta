@@ -10,6 +10,7 @@ import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.CompactionOutcome
+import io.github.mangi.eta.ui.model.ModelRetryInfoUi
 import io.github.mangi.eta.ui.model.SessionStatsFold
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
@@ -695,5 +696,51 @@ class AgentConversationStoreTest {
         val fullFold = SessionStatsFold().acceptMessages(messages).toContextUsage(400_000)
         val pagedFold = SessionStatsFold(loaded.earlierStatsPrefix).acceptMessages(loaded.messages).toContextUsage(400_000)
         assertEquals(fullFold, pagedFold)
+    }
+
+    @Test
+    fun modelRetryPayloadRoundTripsWithoutRevivingHistoricalCountdown() = runBlocking {
+        val conversationId = "conv-model-retry"
+        val retry = ModelRetryInfoUi(
+            attempt = 3,
+            maxAttempts = 8,
+            delayMs = 4_000,
+            reasonCode = "upstream temporarily unavailable",
+            recovered = true,
+        )
+        val legacy = SystemNoticeMessageUi(
+            id = "retry-legacy",
+            code = SystemNoticeCode.ModelRetry,
+            detail = "历史文本",
+            retryInfo = null,
+        )
+        AgentConversationStore.save(
+            context = context,
+            selectedConversationId = conversationId,
+            conversationsById = mapOf(
+                conversationId to AgentChatHomeUiState(
+                    messages = listOf(
+                        SystemNoticeMessageUi(
+                            id = "retry-1",
+                            code = SystemNoticeCode.ModelRetry,
+                            retryInfo = retry,
+                        ),
+                        legacy,
+                    ),
+                    input = "",
+                    isStreaming = false,
+                    thinkingEnabled = true,
+                ),
+            ),
+            titles = mapOf(conversationId to "模型重试"),
+            updatedAt = mapOf(conversationId to 100L),
+        )
+
+        val restored = AgentConversationStore.load(context)
+            .conversationsById.getValue(conversationId)
+            .messages.filterIsInstance<SystemNoticeMessageUi>()
+        assertEquals(retry, restored.single { it.id == "retry-1" }.retryInfo)
+        assertEquals(null, restored.single { it.id == "retry-legacy" }.retryInfo)
+        assertEquals("历史文本", restored.single { it.id == "retry-legacy" }.detail)
     }
 }
