@@ -13,7 +13,9 @@ internal object AgentTerminalToolCatalog {
                 description = "执行 Shell 命令，直接提供 command 即可。默认环境、身份和工作目录见本次运行上下文。" +
                     "需要保留 cd、环境变量等 Shell 状态时，先 action=open，再通过 session_id 执行命令，最后 action=close。" +
                     "单次命令结束后进程会回收，勿用 & 挂后台；耗时或后台命令使用 terminal_job，跨运行的后台服务使用 terminal_daemon。" +
-                    "已知文件的读写、编辑和搜索优先使用对应文件工具。",
+                    "已知文件的读写、编辑和搜索优先使用对应文件工具。" +
+                    "启动或重启应用用 am start 或 launch_app，别用 monkey 启动 App" +
+                    "（monkey 会创建虚拟输入设备，ColorOS 因此打开系统自动旋转）；monkey 只用于随机压测。",
                 parameters = parameters(
                     commandProperties()
                         .put("action", action("exec", "open", "close", "check_root")
