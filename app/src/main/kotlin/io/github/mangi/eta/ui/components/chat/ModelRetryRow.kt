@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.rememberDrawPhasePulse
 import io.github.mangi.eta.ui.model.ModelRetryInfoUi
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import kotlinx.coroutines.delay
