@@ -380,7 +380,8 @@ class AgentConsolidatedToolsTest {
         )
         val names = full.toolNames()
         assertTrue("ask_user" in names)
-        assertEquals(55, (names - "ask_user").size)
+        assertEquals(56, (names - "ask_user").size)
+        assertTrue("show_image" in names)
         assertTrue(
             setOf(
                 "device_info", "device_control",
