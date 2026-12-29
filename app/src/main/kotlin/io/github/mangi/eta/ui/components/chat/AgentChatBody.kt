@@ -696,10 +696,8 @@ internal fun AgentConversationMessages(
                 if (unused.isNotEmpty()) streamingMarkdownCache.discardUnused(streamingMessageIds)
             }
     }
-    val earlierMessagesItemCount = if (hasEarlierMessages) 1 else 0
     val pendingCardCount = (if (pendingToolConfirmation != null) 1 else 0) +
         (if (pendingChoice != null) 1 else 0)
-    val bottomItemIndex = timelineEntries.size + earlierMessagesItemCount + pendingCardCount
     val isUserDragging by scrollState.interactionSource.collectIsDraggedAsState()
     val isAtBottom by remember(scrollState) {
         derivedStateOf { !scrollState.canScrollForward }
@@ -800,6 +798,7 @@ internal fun AgentConversationMessages(
         onLoadEarlier = onLoadEarlierMessages,
         onViewportChanged = onHistoryViewportChanged,
     )
+    val bottomItemIndex = historyPaging.visibleEntries.size + pendingCardCount
 
     val shouldFollowBottom by rememberUpdatedState(
         resolveBottomFollowEnabled(
@@ -965,17 +964,8 @@ internal fun AgentConversationMessages(
                 ),
                 overscrollEffect = null,
             ) {
-                if (hasEarlierMessages) {
-                    item(key = ChatHistoryBoundaryKey) {
-                        AgentHistoryLoadStatus(
-                            state = historyLoadState,
-                            enabled = editTargetMessageId == null,
-                            onRetry = historyPaging.retry,
-                        )
-                    }
-                }
                 items(
-                    items = timelineEntries,
+                    items = historyPaging.visibleEntries,
                     key = { it.key },
                     contentType = { it.contentType() },
                 ) { entry ->
@@ -1081,6 +1071,30 @@ internal fun AgentConversationMessages(
                             .height(1.dp),
                     )
                 }
+            }
+
+            val isNearHistoryTop by remember(scrollState) {
+                derivedStateOf {
+                    scrollState.firstVisibleItemIndex <= 1 || !scrollState.canScrollBackward
+                }
+            }
+            val showHistoryLoadStatus = hasEarlierMessages && (
+                historyLoadState == ConversationHistoryLoadState.Loading ||
+                    (historyLoadState == ConversationHistoryLoadState.Failed && isNearHistoryTop)
+                )
+            AnimatedVisibility(
+                visible = showHistoryLoadStatus,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(120)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topInset + 10.dp),
+            ) {
+                AgentHistoryLoadStatus(
+                    state = historyLoadState,
+                    enabled = editTargetMessageId == null,
+                    onRetry = historyPaging.retry,
+                )
             }
 
             val showScrollToBottom = !keepBottomAnchored && !isAtBottom
