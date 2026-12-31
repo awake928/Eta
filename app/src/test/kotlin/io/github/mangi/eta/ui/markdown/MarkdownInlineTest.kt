@@ -43,6 +43,23 @@ class MarkdownInlineTest {
     }
 
     @Test
+    fun headerSniffingRejectsRenamedFiles() {
+        val fakePdf = "this is text pretending to be a pdf".toByteArray()
+        assertFalse(headerMatches("pdf", fakePdf))
+        assertTrue(headerMatches("pdf", "%PDF-1.7\n".toByteArray()))
+        assertTrue(headerMatches("zip", byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0, 0)))
+        assertFalse(headerMatches("zip", fakePdf))
+        assertTrue(headerMatches("7z", byteArrayOf(0x37, 0x7A, 0xBC.toByte(), 0xAF.toByte(), 0x27, 0x1C)))
+        assertTrue(headerMatches("mp4", byteArrayOf(0, 0, 0, 0x18, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte())))
+        assertFalse(headerMatches("mp4", fakePdf))
+        assertTrue(headerMatches("flac", "fLaC".toByteArray()))
+        assertTrue(headerMatches("wav", "RIFF....WAVE".toByteArray()))
+        assertFalse(headerMatches("wav", "RIFFxxxxAVI ".toByteArray()))
+        assertTrue(headerMatches("mp3", "ID3\u0003".toByteArray()))
+        assertFalse(headerMatches("mp3", fakePdf))
+        assertTrue(headerMatches("apk", byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0, 0)))
+    }
+
     fun rejectUnsafePreviewLinks() {
         listOf("file:///sdcard/Download/%2e%2e/a.png", "file:///sdcard/Download/a.sh",
             "file:///sdcard/DCIM/a.png", "file://host/sdcard/Download/a.jpg",
