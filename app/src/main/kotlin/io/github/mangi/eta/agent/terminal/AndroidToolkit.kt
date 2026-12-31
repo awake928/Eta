@@ -69,7 +69,9 @@ internal object AndroidToolkit {
             apktool --version 2>&1 || true
             "${'$'}a" version 2>&1 || true
             apksigner version 2>&1 || true
-            if ! zipalign -h 2>&1 | grep -qi 'usage'; then echo 'tool:zipalign=unavailable'; fi
+            if zipalign -h 2>&1 | grep -q -- '-P'; then echo 'tool:alignment=zipalign'
+            elif command -v javac >/dev/null; then echo 'tool:alignment=embedded-jdk-16k'
+            else echo 'tool:alignment=unavailable'; fi
             ls -d "${'$'}sdk"/platforms/android-* "${'$'}sdk"/build-tools/* 2>/dev/null || true
         """.trimIndent()
         val path = args.optString(if (action == "build") "project" else "path")
@@ -99,8 +101,9 @@ internal object AndroidToolkit {
             "decode" -> out + "apktool d -o \"${'$'}o/decoded\" \"${'$'}p\""
             "decompile" -> out + "jadx -j 2 -d \"${'$'}o/sources\" \"${'$'}p\""
             "rebuild" -> out + "apktool b \"${'$'}p\" -o \"${'$'}o/rebuilt.apk\""
-            "align" -> out + "zipalign -P 16 4 \"${'$'}p\" \"${'$'}o/aligned.apk\" && zipalign -c -P 16 4 \"${'$'}o/aligned.apk\""
-            "sign" -> out + """
+            "align" -> out + alignment() + "echo 'unsigned: sign before installation'"
+            "sign" -> out + alignment() + """
+                p="${'$'}o/aligned.apk"
                 ks="${'$'}HOME/.android/debug.keystore"
                 if [ ! -f "${'$'}ks" ]; then
                     umask 077
@@ -112,5 +115,22 @@ internal object AndroidToolkit {
             """.trimIndent()
             else -> error("unsupported")
         }
+    }
+
+    private fun alignment(): String {
+        val source = checkNotNull(AndroidToolkit::class.java.getResourceAsStream("/eta/EtaAlign.txt"))
+            .bufferedReader().use { it.readText() }
+        return """if zipalign -h 2>&1 | grep -q -- '-P'; then
+    zipalign -P 16 4 "${'$'}p" "${'$'}o/aligned.apk"
+    zipalign -c -P 16 4 "${'$'}o/aligned.apk"
+else
+    command -v javac >/dev/null || fail '需要 JDK 或支持 -P 的 zipalign'
+    cat >"${'$'}o/EtaAlign.java" <<'ETA_ALIGN_SOURCE'
+$source
+ETA_ALIGN_SOURCE
+    java "${'$'}o/EtaAlign.java" "${'$'}p" "${'$'}o/aligned.apk"
+fi
+echo "aligned=${'$'}o/aligned.apk"
+"""
     }
 }
