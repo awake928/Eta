@@ -7,17 +7,17 @@ import org.junit.Test
 
 class AndroidToolkitTest {
     private fun args(action: String) = JSONObject().put("action", action)
-        .put("path", "/workspace/x 'test.apk").put("project", "/workspace/demo")
+        .put("path", "/workspace/x 'test.apk").put("project", "/workspace/demo").put("api", "37").put("density", 420)
 
     @Test fun rejectsInvalidArguments() {
-        for (input in listOf(args("exec"), args("build").put("variant", "debug;echo"),
+        for (input in listOf(args("exec"), args("sdk_install").put("api", "37;echo"), args("bundle_apks").put("mode", "invalid"), args("build").put("variant", "debug;echo"),
             args("decode").put("path", "/workspace/../root/test"), args("inspect").put("path", "/etc/passwd"))) {
             assertTrue(runCatching { AndroidToolkit.command(input) }.exceptionOrNull() is IllegalArgumentException)
         }
     }
 
     @Test fun confirmationForDownloadAndProjectCode() {
-        for (action in listOf("repair", "build")) {
+        for (action in listOf("repair", "build", "bundle_install", "release_sign", "sdk_install")) {
             assertEquals(false, ToolRiskPolicy.assess("android_toolkit", args(action))?.scoped)
         }
         assertNull(ToolRiskPolicy.assess("android_toolkit", args("status")))

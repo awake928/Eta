@@ -7,7 +7,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
 internal object AndroidToolkit {
-    val actions = listOf("status", "inspect", "resources", "decode", "decompile", "rebuild", "build", "sign", "verify", "align", "repair")
+    val actions = listOf("status", "inspect", "resources", "decode", "decompile", "rebuild", "build", "sign", "verify", "align", "repair") + ToolkitExtras.actions
 
     fun execute(context: Context, env: TerminalExecutionContext, args: JSONObject, run: (String, JSONObject) -> String): String {
         val action = args.optString("action")
@@ -27,7 +27,7 @@ internal object AndroidToolkit {
         val script = try { command(args) } catch (e: IllegalArgumentException) {
             return result(false).put("error", e.message).toString()
         }
-        val job = action in setOf("build", "decode", "decompile", "rebuild")
+        val job = action in setOf("build", "decode", "decompile", "rebuild", "sdk_install", "bundle_install", "bundle_apks", "extract_apks")
         val request = JSONObject().put("environment", "linux").put("cwd", "/workspace").put("command", script)
             .put("timeout_ms", if (job) 1800000 else 120000).put("action", if (job) "start" else "exec")
             .put("description", "Android toolkit: $action")
@@ -59,7 +59,11 @@ internal object AndroidToolkit {
             a=${'$'}(command -v aapt2x || command -v aapt2 || true)
             fail() { echo "${'$'}*" >&2; exit 2; }
         """.trimIndent() + "\n"
-        if (action == "status") return setup + """
+        if (action == "bundle_install") return setup + ToolkitExtras.setup + ToolkitExtras.installBundle
+        if (action == "status") return setup + ToolkitExtras.setup + """
+            if valid_bundle; then echo tool:bundletool=1.18.3; else echo tool:bundletool=missing; fi
+            for t in android sdkmanager cmake ninja; do echo "tool:${'$'}t=${'$'}(command -v "${'$'}t" || echo missing)"; done
+            ls -d "${'$'}sdk"/ndk/* 2>/dev/null || true
             for t in java javac jadx apktool smali baksmali aapt2x aapt2 apksigner zipalign keytool; do
               echo "tool:${'$'}t=${'$'}(command -v "${'$'}t" || echo missing)"
             done
@@ -74,7 +78,7 @@ internal object AndroidToolkit {
             else echo 'tool:alignment=unavailable'; fi
             ls -d "${'$'}sdk"/platforms/android-* "${'$'}sdk"/build-tools/* 2>/dev/null || true
         """.trimIndent()
-        val path = args.optString(if (action == "build") "project" else "path")
+        val path = args.optString(if (action in listOf("build", "sdk_check", "sdk_install")) "project" else "path")
         require(path.startsWith("/workspace/") && path.length <= 1024 && path.none { it.isISOControl() } &&
             path.split('/').none { it == ".." }) { "需要 /workspace 下的绝对路径，禁止 .." }
         val quoted = "'" + path.replace("'", "'\\''") + "'"
@@ -82,19 +86,32 @@ internal object AndroidToolkit {
             p=${'$'}(realpath -e -- $quoted) || fail '输入不存在'
             case "${'$'}p" in /workspace/*) ;; *) fail '路径超出工作区';; esac
         """.trimIndent() + "\n"
+        if (action == "sdk_check" || action == "sdk_install") return pre + ToolkitExtras.sdk(args)
         if (action == "build") return pre + """
             cd "${'$'}p"
             [ -f gradlew ] || fail '项目缺少 gradlew'
             set -- --max-workers=2 --console=plain
             if [ -x /workspace/bin/aapt2 ]; then set -- "${'$'}@" -Pandroid.aapt2FromMavenOverride=/workspace/bin/aapt2
             elif [ -x /usr/local/bin/aapt2 ]; then set -- "${'$'}@" -Pandroid.aapt2FromMavenOverride=/usr/local/bin/aapt2; fi
-            sh ./gradlew "${'$'}@" assemble${variant.replaceFirstChar { it.uppercase() }}
+            buildlog=${'$'}(mktemp /workspace/eta-gradle.XXXXXXXX)
+            echo "log=${'$'}buildlog"
+            if sh ./gradlew "${'$'}@" assemble${variant.replaceFirstChar { it.uppercase() }} >"${'$'}buildlog" 2>&1; then
+                tail -n 12 "${'$'}buildlog"
+            else
+                rc=${'$'}?
+                p=${'$'}buildlog
+                ${ToolkitExtras.diagnose}
+                exit "${'$'}rc"
+            fi
             find "${'$'}p" -type f -path '*/build/outputs/apk/*$variant/*.apk' -print
         """.trimIndent()
         val check = if (action == "rebuild") "[ -f \"${'$'}p/apktool.yml\" ] || fail '需要 Apktool 解包目录'\n" else
             "[ -f \"${'$'}p\" ] || fail '需要 APK 文件'\n"
         val out = "o=${'$'}(mktemp -d /workspace/eta-apk.XXXXXXXX)\necho \"output=${'$'}o\"\n"
         return pre + check + when (action) {
+            "diagnose" -> ToolkitExtras.diagnose
+            "release_sign" -> out + alignment() + ToolkitExtras.signing
+            "bundle_check", "bundle_apks", "extract_apks" -> out + ToolkitExtras.setup + ToolkitExtras.bundle(action, args)
             "inspect" -> "\"${'$'}a\" dump badging \"${'$'}p\""
             "resources" -> "\"${'$'}a\" dump resources \"${'$'}p\""
             "verify" -> "apksigner verify --verbose --print-certs \"${'$'}p\""
