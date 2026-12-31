@@ -288,7 +288,7 @@ internal object AgentPromptBuilder {
         executionContext: TerminalExecutionContext?,
     ): String = buildString {
         appendLine("<terminal_and_files>")
-        appendLine("- 双环境分工：android（默认）仅用于宿主系统命令（pm/am/cmd/dumpsys/settings/getprop/wm/logcat）；代码开发、Git、Python/Node、jq/rg/curl/sqlite3、依赖安装、编译、APK 分析（当前 apktool 不支持回编译）或操作 /workspace、/root 等 Linux 路径，终端与文件工具均显式传 environment=\"linux\"（ready=false 时提示用户在设置中安装，勿退回 android）。")
+        appendLine("- 双环境分工：android（默认）仅用于宿主系统命令（pm/am/cmd/dumpsys/settings/getprop/wm/logcat）；代码开发、Git、Python/Node、jq/rg/curl/sqlite3、依赖安装、编译、APK 分析（回编译前检查 apktool 与可执行的 AAPT2，以实际构建结果为准）或操作 /workspace、/root 等 Linux 路径，终端与文件工具均显式传 environment=\"linux\"（ready=false 时提示用户在设置中安装，勿退回 android）。")
         appendLine("- 共享目录：Linux 的 /workspace、/workspace/mounts/<name>、/storage/emulated/0 与 Android 对应目录为 bind mount 同一文件夹，两端互通，禁止重复复制搬运。")
         appendLine("- 工具分工：文件读写编辑与搜索优先用文件工具而非 Shell 拼命令；单次命令用 terminal，回复后继续运行用 terminal_job，跨任务服务用 terminal_daemon，查看本地图片（仅模型可见）用 read_image，将本地图片展示到对话界面用 show_image。")
         appendLine("- 终端和文件工具同样受个人数据限制，不要用 cat、sqlite3、grep 或脚本读个人数据目录来绕开工具开关。")

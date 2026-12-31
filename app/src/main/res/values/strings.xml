@@ -617,7 +617,7 @@
   <string name="page_agent_can_work_in_workspace_through_terminal_environ_9b7e2d">Agent can work in /workspace through terminal environment=linux using the selected distribution</string>
   <string name="page_agent_browser_a66bd5">Agent browser</string>
   <string name="page_jadx_apktool_smali_and_baksmali_are_installed_d7201c">JADX, Apktool, smali and baksmali are installed</string>
-  <string name="page_jadx_apktool_smali_and_baksmali_are_ready_apktool_do_14eaf8">JADX, Apktool, smali and baksmali are ready; Apktool does not support back compilation yet</string>
+  <string name="page_jadx_apktool_smali_and_baksmali_are_ready_apktool_do_14eaf8">JADX, Apktool, smali and baksmali are ready. Rebuilding requires a working AAPT2</string>
   <string name="page_linux_tool_environment_is_ready_9b845b">Linux tool environment is ready</string>
   <string name="page_root_environment_is_missing_available_busybox_or_nec_76f454">Root environment is missing available BusyBox or necessary applets</string>
   <string name="page_ready_7cca0c">} Ready</string>
@@ -1022,7 +1022,7 @@
   <string name="linux_checking">Checking</string>
   <string name="linux_repair">Repair</string>
   <string name="linux_check">Check</string>
-  <string name="linux_apk_tools_ready">JADX, Apktool, smali, and baksmali are ready. Apktool rebuilding is not yet supported</string>
+  <string name="linux_apk_tools_ready">JADX, Apktool, smali, and baksmali are ready. Rebuilding requires a working AAPT2</string>
   <string name="linux_apk_tools_summary">Install stable OpenJDK 25 and the latest stable JADX, Apktool, smali, and baksmali; requires 768 MB of free space</string>
   <string name="linux_python_tools">Python / uv environment</string>
   <string name="linux_python_tools_summary">Install the latest stable uv; uv downloads and manages Python versions and project environments as needed</string>
