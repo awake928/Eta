@@ -16,6 +16,23 @@ import org.junit.Test
  * 规则不构成强调（解析器留下落单分隔符），渲染层按书写意图宽松配对。
  */
 class MarkdownInlineTest {
+    @Test
+    fun downloadPreviewIsClickableButNotAnExternalUrl() {
+        val url = "file:///sdcard/Download/预览%201.PNG"
+        val text = paragraphOf("[查看]($url)").text
+        val link = text.getLinkAnnotations(0, text.length).single().item
+        assertTrue(link is androidx.compose.ui.text.LinkAnnotation.Clickable)
+        assertEquals("/storage/emulated/0/Download/预览 1.PNG", localImagePath(url))
+    }
+
+    @Test
+    fun rejectUnsafePreviewLinks() {
+        listOf("file:///sdcard/Download/%2e%2e/a.png", "file:///sdcard/Download/a.apk",
+            "file:///sdcard/DCIM/a.png", "file://host/sdcard/Download/a.jpg",
+            "file:///sdcard/Download/a.jpg?x", "file:///sdcard/Download/%00.webp"
+        ).forEach { assertEquals(null, localImagePath(it)) }
+    }
+
 
     @Test
     fun boldClosingBetweenCjkPunctuationAndTextIsPairedByIntent() {

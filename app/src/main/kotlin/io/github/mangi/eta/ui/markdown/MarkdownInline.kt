@@ -374,7 +374,9 @@ internal class MarkdownInlineBuilder(
                 appendTracked(decodeMarkdownText(fallback.text()))
             }
         }
-        if (safeUrl == null) {
+        if (url != null && localImagePath(url) != null) {
+            withLink(LinkAnnotation.Clickable(url, linkAnnotation(url).styles, null)) { label() }
+        } else if (safeUrl == null) {
             label()
         } else {
             withLink(linkAnnotation(safeUrl)) { label() }

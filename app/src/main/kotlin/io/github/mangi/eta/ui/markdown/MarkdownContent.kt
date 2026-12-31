@@ -305,11 +305,12 @@ private fun MarkdownText(
             maxInlineWidthDp = maxInlineMathWidth,
         )
     }
+    val linkedText = block.text.bindLocalImages()
     val reveal = scope.reveal
     // 空单元格没有可显现的文字，也不占用显现协调器的 key。
     if (reveal == null || block.text.isEmpty()) {
         Text(
-            text = block.text,
+            text = linkedText,
             style = style,
             softWrap = softWrap,
             inlineContent = inlineContent,
@@ -328,7 +329,7 @@ private fun MarkdownText(
     // 显现裁剪按字素边界逐帧变化，关闭像素对齐可避免裁剪边缘抖动。
     val animatedStyle = remember(style) { style.copy(textMotion = TextMotion.Animated) }
     Text(
-        text = block.text,
+        text = linkedText,
         style = animatedStyle,
         softWrap = softWrap,
         inlineContent = inlineContent,
