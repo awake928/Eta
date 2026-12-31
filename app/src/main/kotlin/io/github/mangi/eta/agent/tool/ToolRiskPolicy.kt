@@ -316,19 +316,6 @@ internal object ToolRiskPolicy {
         val scopes = resolveScopes(ownScopes, extraScopes)
         val anchors = resolveScopes(deleteAnchors, extraScopes)
         return when {
-            tool == "android_toolkit" && arguments.optString("action") == "release_sign" ->
-                ToolRisk("使用本机发布密钥签名", listOf(arguments.optString("path")), false)
-            tool == "android_toolkit" && arguments.optString("action") == "bundle_install" ->
-                ToolRisk("下载 Google Bundletool", listOf("bundletool-1.18.3.jar"), false)
-            tool == "android_toolkit" && arguments.optString("action") == "sdk_install" ->
-                ToolRisk("下载指定组件并接受 Android SDK 许可", listOfNotNull(
-                    arguments.optString("api").takeIf { it.isNotBlank() }?.let { "android-$it" },
-                    arguments.optString("build_tools").takeIf { it.isNotBlank() }?.let { "build-tools/$it" },
-                ), false)
-            tool == "android_toolkit" && arguments.optString("action") == "repair" ->
-                ToolRisk("下载工具并接受 Android SDK 许可", listOf("Debian Android SDK / APK"), false)
-            tool == "android_toolkit" && arguments.optString("action") == "build" ->
-                ToolRisk("运行项目构建脚本", listOf(arguments.optString("project")), false)
             tool in commandTools -> assessCommand(
                 command = arguments.optString("command"),
                 declaredCwd = arguments.optString("cwd"),

@@ -90,29 +90,12 @@ class TerminalExecutionContextTest {
         File(rootfs, AlpineEnvironmentPaths.COMMON_TOOLS_MARKER).writeText("toolset=${AlpineEnvironmentPaths.TOOLSET_REVISION}\n")
         File(rootfs, AlpineEnvironmentPaths.PYTHON_TOOLS_MARKER).writeText("profile=${AlpineEnvironmentPaths.PYTHON_TOOLS_REVISION}\n")
         File(rootfs, AlpineEnvironmentPaths.APK_ANALYSIS_MARKER).writeText("profile=${AlpineEnvironmentPaths.APK_ANALYSIS_REVISION}\n")
-        File(rootfs, AlpineEnvironmentPaths.ANDROID_BUILD_MARKER).writeText("profile=${AlpineEnvironmentPaths.ANDROID_BUILD_REVISION}\n")
         assertTrue(context.linuxCommonToolsReady)
-        assertEquals(listOf("python", "apk_analysis", "android_build"), context.linuxInstalledProfiles)
+        assertEquals(listOf("python", "apk_analysis"), context.linuxInstalledProfiles)
         assertTrue(
             context.description(rootAvailable = false)
-                .contains("ready=true, common_tools=true, profiles=python/apk_analysis/android_build"),
+                .contains("ready=true, common_tools=true, profiles=python/apk_analysis"),
         )
-
-        assertTrue(context.description(false).contains("/etc/profile.d/eta-android.sh"))
-        val local = File(rootfs, "usr/local/share/android-tools")
-        File(local, "gradle-home").mkdirs()
-        File(rootfs, AlpineEnvironmentPaths.ANDROID_BUILD_MARKER).writeText("profile=0")
-        assertFalse(context.description(false).contains("Android: "))
-        for (name in listOf("env.sh", "platforms/android-37.2/android.jar", "build-tools/36.0.0/aapt2")) {
-            val file = File(local, name)
-            file.parentFile!!.mkdirs()
-            file.writeText("")
-        }
-        assertTrue(context.description(false).contains("/workspace/bin/aapt2"))
-        assertTrue(context.description(false).contains("/usr/local/share/android-tools/env.sh"))
-
-        val alpineContext = TerminalExecutionContext(TerminalEnvironment.ALPINE, rootfs.path, workspace)
-        assertEquals(listOf("python", "apk_analysis"), alpineContext.linuxInstalledProfiles)
     }
 
     @Test fun descriptionIncludesConfiguredSharedFolderMappings() {

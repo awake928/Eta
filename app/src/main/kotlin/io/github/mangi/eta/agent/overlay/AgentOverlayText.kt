@@ -88,7 +88,6 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "read_image" -> R.string.tool_ui_read_pictures_ae993b
     "show_image" -> R.string.tool_ui_show_image
     "terminal" -> R.string.tool_terminal
-    "android_toolkit" -> R.string.tool_android_toolkit
     "terminal_job" -> R.string.tool_terminal_job
     "terminal_daemon" -> R.string.tool_terminal_daemon
     "run_command" -> R.string.tool_run_command

@@ -322,11 +322,6 @@ internal class AgentLocalTools(
                         ?: textResult(errorResult("UNKNOWN_TOOL", "未知设备工具"))
                 "read_image" -> fileVisionTool { imageTools.readImage(args) }
                 "show_image" -> fileVisionTool { imageTools.showImage(args) }
-                "android_toolkit" -> textResult(terminalTool {
-                    io.github.mangi.eta.agent.terminal.AndroidToolkit.execute(
-                        context, terminalExecutionContext, args, terminalController::executeTool,
-                    )
-                })
                 in AgentTerminalToolCatalog.names -> textResult(
                     terminalTool {
                         if (effectiveName == "terminal" && args.optString("action").equals("check_root", ignoreCase = true)) {

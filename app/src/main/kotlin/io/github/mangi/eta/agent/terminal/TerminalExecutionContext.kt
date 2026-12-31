@@ -8,7 +8,6 @@ import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
 import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfiles
 import io.github.mangi.eta.agent.terminal.linux.SharedFolderMount
 import io.github.mangi.eta.agent.terminal.linux.SharedFolderMounts
-import io.github.mangi.eta.agent.terminal.linux.linuxAndroidBuildReady
 import io.github.mangi.eta.agent.terminal.linux.linuxApkAnalysisReady
 import io.github.mangi.eta.agent.terminal.linux.linuxPackageProfileReady
 import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
@@ -77,9 +76,6 @@ internal data class TerminalExecutionContext(
                     if (linuxPackageProfileReady(rootfs, profile)) add(profile.id)
                 }
                 if (linuxApkAnalysisReady(rootfs)) add(APK_ANALYSIS_PROFILE_ID)
-                if (linuxEnvironment == TerminalEnvironment.DEBIAN && linuxAndroidBuildReady(rootfs)) {
-                    add(ANDROID_BUILD_PROFILE_ID)
-                }
             }
         }
 
@@ -101,14 +97,6 @@ internal data class TerminalExecutionContext(
             .append(", cwd=").append(JSONObject.quote(effectiveLinuxCwd))
             .also { if (!projectLinuxCwd.isNullOrBlank()) it.append(" [project]") }
             .appendLine(")")
-        if (APK_ANALYSIS_PROFILE_ID in profiles) appendLine("APK: jadx apktool smali baksmali；优先用 apktool b 自带包装，AAPT2 查 aapt2x 或 aapt2。")
-        if (ANDROID_BUILD_PROFILE_ID in profiles) {
-            if (File(linuxRootfsPath, "usr/local/share/android-tools/env.sh").isFile) {
-                appendLine("Android: . /usr/local/share/android-tools/env.sh 后用项目 gradlew 和已有 Gradle 缓存，优先 -Pandroid.aapt2FromMavenOverride=/workspace/bin/aapt2；签名先查 /workspace/bin/sign-apk.sh、apksign。")
-            } else {
-                appendLine("Android: . /etc/profile.d/eta-android.sh；用项目 gradlew、SDK 37.2、Build-Tools 36；签名查 SDK 的 apksigner。")
-            }
-        }
         append("android (default): identity=")
             .append(androidIdentity)
             .append(", cwd=").append(JSONObject.quote(androidCwd))
@@ -144,7 +132,6 @@ internal data class TerminalExecutionContext(
 
     companion object {
         private const val APK_ANALYSIS_PROFILE_ID = "apk_analysis"
-        private const val ANDROID_BUILD_PROFILE_ID = "android_build"
 
         fun capture(context: Context): TerminalExecutionContext {
             val appContext = context.applicationContext

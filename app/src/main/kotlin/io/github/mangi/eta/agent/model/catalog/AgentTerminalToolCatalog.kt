@@ -4,22 +4,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AgentTerminalToolCatalog {
-    val names = setOf("android_toolkit", "terminal", "terminal_job", "terminal_daemon")
+    val names = setOf("terminal", "terminal_job", "terminal_daemon")
 
     fun appendTo(tools: JSONArray) {
-        tools.put(AgentToolSchema.function(
-            name = "android_toolkit",
-            description = "Android 工具箱。优先复用本机环境；status 自检，inspect 包信息，resources 资源表，decode 解包，decompile 查看源码，rebuild 回编译，build Gradle 构建，sign 仅调试签名，verify 验签，align 对齐。repair 须确认下载并接受 SDK 许可。bundle_install 装 Bundletool，bundle_check 验 AAB，bundle_apks 转测试 APKS，extract_apks 按 api、density 提取 ARM64 分包。sdk_check 检测项目，sdk_install 仅补指定版本。release_sign 按包名使用本机预设正式签名，禁止传入凭据。diagnose 诊断构建日志。长任务返回 job_id，用 terminal_job 等待并核对退出码。",
-            parameters = parameters(JSONObject()
-                .put("action", action(*io.github.mangi.eta.agent.terminal.AndroidToolkit.actions.toTypedArray()))
-                .put("path", text("/workspace 下的 APK/AAB/APKS 或日志绝对路径；rebuild 用解包目录。"))
-                .put("project", text("build/sdk_check/sdk_install 必填，/workspace 下含 gradlew 的项目绝对路径。"))
-                .put("api", text("SDK API 如 37.2；提取分包用整数版本如 37"))
-                .put("build_tools", text("Build Tools 如 36.0.0"))
-                .put("density", integer("目标屏幕 DPI"))
-                .put("mode", action("universal", "default").put("description", "单 APK 或分包"))
-                .put("variant", action("debug", "release").put("description", "构建类型，默认 debug。")), "action"),
-        ))
         tools.put(
             AgentToolSchema.function(
                 name = "terminal",
