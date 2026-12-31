@@ -316,6 +316,10 @@ internal object ToolRiskPolicy {
         val scopes = resolveScopes(ownScopes, extraScopes)
         val anchors = resolveScopes(deleteAnchors, extraScopes)
         return when {
+            tool == "android_toolkit" && arguments.optString("action") == "repair" ->
+                ToolRisk("下载工具并接受 Android SDK 许可", listOf("Debian Android SDK / APK"), false)
+            tool == "android_toolkit" && arguments.optString("action") == "build" ->
+                ToolRisk("运行项目构建脚本", listOf(arguments.optString("project")), false)
             tool in commandTools -> assessCommand(
                 command = arguments.optString("command"),
                 declaredCwd = arguments.optString("cwd"),

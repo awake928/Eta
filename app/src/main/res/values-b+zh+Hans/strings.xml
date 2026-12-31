@@ -1772,4 +1772,6 @@
   <string name="compaction_sheet_summary_tokens">摘要 %1$s tok</string>
   <string name="compaction_sheet_empty_legacy">该条历史压缩记录未保存摘要正文。</string>
   <string name="compaction_sheet_footer_note">此摘要已替代较早对话继续发送给模型；原始历史仍保存在本机，可按需检索。</string>
+  <string name="tool_android_toolkit">Android 工具箱</string>
+  <string name="tool_android_toolkit_description">自检、构建、解包、回编译、调试签名和验签；在 Linux 环境中安装开发工具包。</string>
 </resources>

@@ -223,6 +223,7 @@ class AgentToolCatalogTest {
             "read_image",
             "show_image",
             "terminal",
+            "android_toolkit",
             "terminal_job",
             "terminal_daemon",
             "read_file",

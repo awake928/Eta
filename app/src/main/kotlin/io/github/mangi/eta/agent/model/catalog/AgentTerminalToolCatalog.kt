@@ -4,9 +4,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AgentTerminalToolCatalog {
-    val names = setOf("terminal", "terminal_job", "terminal_daemon")
+    val names = setOf("android_toolkit", "terminal", "terminal_job", "terminal_daemon")
 
     fun appendTo(tools: JSONArray) {
+        tools.put(AgentToolSchema.function(
+            name = "android_toolkit",
+            description = "Android 工具箱。优先复用本机环境；status 自检，inspect 包信息，resources 资源表，decode 解包，decompile 查看源码，rebuild 回编译，build Gradle 构建，sign 仅调试签名，verify 验签，align 对齐。repair 须确认下载并接受 SDK 许可。长任务返回 job_id，用 terminal_job 等待并核对退出码。",
+            parameters = parameters(JSONObject()
+                .put("action", action(*io.github.mangi.eta.agent.terminal.AndroidToolkit.actions.toTypedArray()))
+                .put("path", text("/workspace 下的 APK 绝对路径；rebuild 用解包目录。"))
+                .put("project", text("build 必填，/workspace 下含 gradlew 的项目绝对路径。"))
+                .put("variant", action("debug", "release").put("description", "构建类型，默认 debug。")), "action"),
+        ))
         tools.put(
             AgentToolSchema.function(
                 name = "terminal",

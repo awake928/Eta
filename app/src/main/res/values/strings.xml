@@ -1795,4 +1795,6 @@
   <string name="compaction_sheet_summary_tokens">Summary %1$s tok</string>
   <string name="compaction_sheet_empty_legacy">Summary text was not stored for this older compaction record.</string>
   <string name="compaction_sheet_footer_note">This summary replaces earlier turns sent to the model. Full history remains stored locally and searchable on demand.</string>
+  <string name="tool_android_toolkit">Android toolkit</string>
+  <string name="tool_android_toolkit_description">Check tools, build, decode, rebuild, debug sign and verify APKs.</string>
 </resources>
