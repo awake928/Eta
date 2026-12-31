@@ -22,15 +22,32 @@ class MarkdownInlineTest {
         val text = paragraphOf("[查看]($url)").text
         val link = text.getLinkAnnotations(0, text.length).single().item
         assertTrue(link is androidx.compose.ui.text.LinkAnnotation.Clickable)
-        assertEquals("/storage/emulated/0/Download/预览 1.PNG", localImagePath(url))
+        assertEquals("/storage/emulated/0/Download/预览 1.PNG", downloadLink(url)?.path)
+    }
+
+    @Test
+    fun localFileLabelsFollowActualExtension() {
+        for (ext in listOf("pdf", "TXT", "zip", "apk", "7z", "docx", "xlsx", "pptx", "mp4", "flac")) {
+            val text = paragraphOf("[预览](file:///sdcard/Download/awake/sample.$ext)").text
+            assertEquals("【${ext.uppercase()}】预览", text.text)
+            assertTrue(text.getLinkAnnotations(0, text.length).single().item is androidx.compose.ui.text.LinkAnnotation.Clickable)
+        }
+    }
+
+    @Test
+    fun downloadsOnly() {
+        listOf("Download2/a.pdf", "Download/awake/%2e%2e/a.txt", "Download/.hidden/a.zip",
+            "Pictures/a.png", "Download/%E2%80%AEa.apk", "Download/a.apk.exe").forEach {
+            assertEquals(null, downloadLink("file:///sdcard/$it"))
+        }
     }
 
     @Test
     fun rejectUnsafePreviewLinks() {
-        listOf("file:///sdcard/Download/%2e%2e/a.png", "file:///sdcard/Download/a.apk",
+        listOf("file:///sdcard/Download/%2e%2e/a.png", "file:///sdcard/Download/a.sh",
             "file:///sdcard/DCIM/a.png", "file://host/sdcard/Download/a.jpg",
             "file:///sdcard/Download/a.jpg?x", "file:///sdcard/Download/%00.webp"
-        ).forEach { assertEquals(null, localImagePath(it)) }
+        ).forEach { assertEquals(null, downloadLink(it)) }
     }
 
 

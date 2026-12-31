@@ -305,7 +305,7 @@ private fun MarkdownText(
             maxInlineWidthDp = maxInlineMathWidth,
         )
     }
-    val linkedText = block.text.bindLocalImages()
+    val linkedText = block.text.bindLocalFiles()
     val reveal = scope.reveal
     // 空单元格没有可显现的文字，也不占用显现协调器的 key。
     if (reveal == null || block.text.isEmpty()) {

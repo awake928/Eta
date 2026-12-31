@@ -374,8 +374,12 @@ internal class MarkdownInlineBuilder(
                 appendTracked(decodeMarkdownText(fallback.text()))
             }
         }
-        if (url != null && localImagePath(url) != null) {
-            withLink(LinkAnnotation.Clickable(url, linkAnnotation(url).styles, null)) { label() }
+        val local = url?.let(::downloadLink)
+        if (url != null && local != null) {
+            withLink(LinkAnnotation.Clickable(url, linkAnnotation(url).styles, null)) {
+                if (!local.image) appendTracked("【${local.extension.uppercase()}】")
+                label()
+            }
         } else if (safeUrl == null) {
             label()
         } else {
