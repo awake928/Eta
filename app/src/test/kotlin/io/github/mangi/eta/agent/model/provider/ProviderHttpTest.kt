@@ -21,7 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class AuthorizedProviderHttpTest {
+class ProviderHttpTest {
     @Test
     fun refreshesRejectedCredentialBeforeConsumingResponseAndNeverReusesSnapshot() {
         val authorizations = mutableListOf<String?>()
@@ -34,7 +34,7 @@ class AuthorizedProviderHttpTest {
             accounts += chain.request().header("ChatGPT-Account-Id")
             response(chain.request(), if (authorizations.size == 1) 401 else 200)
         }.build()
-        val value = AuthorizedProviderHttp.execute(
+        val value = ProviderHttp.execute(
             client, "account", ProviderAuthModes.OPENAI_CHATGPT, request(), AgentRunController(),
             accessToken = { _, _, _, previous ->
                 rejected += previous
@@ -55,7 +55,7 @@ class AuthorizedProviderHttpTest {
             response(chain.request(), 401)
         }.build()
         val failure = runCatching {
-            AuthorizedProviderHttp.execute(
+            ProviderHttp.execute(
                 client, "account", ProviderAuthModes.OPENAI_CHATGPT, request(), AgentRunController(),
                 accessToken = { _, _, _, _ -> CodexOAuthFixture.accessToken() },
             ) { error("未授权响应不应进入模型解析") }
@@ -77,7 +77,7 @@ class AuthorizedProviderHttpTest {
         )
         forbidden.forEach { url ->
             val failure = runCatching {
-                AuthorizedProviderHttp.execute(
+                ProviderHttp.execute(
                     OkHttpClient(), "account", ProviderAuthModes.OPENAI_CHATGPT,
                     Request.Builder().url(url).build(), AgentRunController(),
                     accessToken = { _, _, _, _ -> error("不应读取凭据") },
@@ -96,7 +96,7 @@ class AuthorizedProviderHttpTest {
             response(chain.request(), 200)
         }.build()
         val failure = runCatching {
-            AuthorizedProviderHttp.execute(
+            ProviderHttp.execute(
                 client, "account", ProviderAuthModes.OPENAI_CHATGPT, request(), AgentRunController(),
                 accessToken = { _, _, _, _ -> reads.incrementAndGet(); CodexOAuthFixture.accessToken() },
             ) { throw IOException("fixture-stream-failed") }
@@ -110,9 +110,12 @@ class AuthorizedProviderHttpTest {
     fun apiKeyUnauthorizedDoesNotEnterOAuthRecovery() {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             assertEquals("Bearer api-fixture", chain.request().header("Authorization"))
+            assertEquals(null, chain.request().header("HTTP-Referer"))
+            assertEquals(null, chain.request().header("Referer"))
+            assertEquals(false, chain.request().headers.toString().contains("Mangi-11", ignoreCase = true))
             response(chain.request(), 401)
         }.build()
-        val status = AuthorizedProviderHttp.execute(
+        val status = ProviderHttp.execute(
             client, "api", ProviderAuthModes.API_KEY,
             Request.Builder().url("https://gateway.example/v1/models")
                 .header("Authorization", "Bearer api-fixture").build(),
@@ -144,7 +147,7 @@ class AuthorizedProviderHttpTest {
                 chain.proceed(chain.request().newBuilder()
                     .url("http://127.0.0.1:${server.address.port}/start").build())
             }.build()
-            val status = AuthorizedProviderHttp.execute(
+            val status = ProviderHttp.execute(
                 client, "account", ProviderAuthModes.OPENAI_CHATGPT, request(), AgentRunController(),
                 accessToken = { _, _, _, _ -> CodexOAuthFixture.accessToken() },
             ) { it.code }
@@ -170,7 +173,7 @@ class AuthorizedProviderHttpTest {
         try {
             val future = executor.submit<Throwable?> {
                 runCatching {
-                    AuthorizedProviderHttp.execute(
+                    ProviderHttp.execute(
                         client, "account", ProviderAuthModes.OPENAI_CHATGPT, request(), controller,
                         accessToken = { _, _, _, _ -> CodexOAuthFixture.accessToken() },
                     ) { it.code }

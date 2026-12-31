@@ -62,7 +62,7 @@ internal object DeepSeekBalanceRepository {
     }
 
     private fun query(baseUrl: String, apiKey: String, providerId: String, fetchedAt: Long): BalanceState = try {
-        // api_key 模式下 AuthorizedProviderHttp 不会补 Authorization 头，必须自己带。
+        // api_key 模式下 ProviderHttp 不会补 Authorization 头，必须自己带。
         val request = Request.Builder()
             .url(ProviderUrls.deepSeekBalanceUrl(baseUrl))
             .header("Authorization", "Bearer $apiKey")
