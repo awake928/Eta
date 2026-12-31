@@ -220,7 +220,7 @@ internal fun AgentChatBody(
         }
     }
     val initialScrollIndex = remember {
-        visibleMessages.toTimelineEntries().size + if (hasEarlierMessages) 1 else 0
+        visibleMessages.toTimelineEntries().size
     }
     val scrollState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
     val keyboard = LocalSoftwareKeyboardController.current
