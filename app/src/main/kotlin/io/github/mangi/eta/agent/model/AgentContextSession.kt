@@ -19,8 +19,10 @@ internal class AgentContextSession(
     private val transcriptSize: () -> Int = { 0 },
     private val mainToolsProvider: () -> List<AgentToolDefinition> = ::emptyList,
     private val mainSessionId: String = operationId,
+    private val toolResultImagesProvider: () -> Map<String, List<AgentModelClient.ModelImage>> = ::emptyMap,
     private val enableCacheReuse: Boolean = false,
     private val subagentsDigestProvider: (() -> String)? = null,
+    private val onCompacted: () -> Unit = {},
     private val summaryRetry: io.github.mangi.eta.agent.model.provider.AgentModelRetry =
         AgentContextSummarizer.defaultRetry(),
 ) {
@@ -107,6 +109,7 @@ internal class AgentContextSession(
                 controller = runController,
                 mainTools = mainToolsProvider(),
                 mainSessionId = mainSessionId,
+                mainToolResultImages = toolResultImagesProvider(),
                 enableCacheReuse = enableCacheReuse,
                 subagentsDigestProvider = subagentsDigestProvider,
                 summaryRetry = summaryRetry,
@@ -128,6 +131,7 @@ internal class AgentContextSession(
             messages.clear()
             messages.addAll(candidate)
             inputTokens = null
+            onCompacted()
             onEvent(
                 AgentEvent.ContextCompaction(
                     operationId = operation,

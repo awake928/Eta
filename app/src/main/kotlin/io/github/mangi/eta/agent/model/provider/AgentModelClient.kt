@@ -33,6 +33,7 @@ import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentLoop
 import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
+import io.github.mangi.eta.agent.model.AgentSessionContextCache
 import io.github.mangi.eta.agent.model.AgentToolBatchRecovery
 import io.github.mangi.eta.agent.model.AgentToolDefinition
 import io.github.mangi.eta.agent.model.AssistantScreenContextProjection
@@ -130,6 +131,7 @@ internal object AgentModelClient {
         maxRounds: Int? = null,
         repeatToolBreakerEnabled: Boolean = false,
         subagentsDigestProvider: (() -> String)? = null,
+        sessionCache: AgentSessionContextCache? = null,
         onForkHistoryProviderReady: ((() -> List<ConversationMessage>) -> Unit)? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
@@ -169,15 +171,25 @@ internal object AgentModelClient {
             deviceProfile = deviceProfile,
             visibleToolNames = initialVisibleToolNames,
         )
-        val messages = buildList {
-            addAll(initialSystemMessages)
+        val decodedHistory = buildList {
             history.forEach { item ->
                 runCatching { AgentConversationCodec.toAgentMessage(item) }
                     .getOrNull()
                     ?.let(::add)
             }
+        }
+        val restoredHistory = if (sessionCache != null) {
+            val targetOrigin = ProtocolCompat.replayOrigin(provider.capabilities.endpoint, config)
+            sessionCache.restoreHistory(sessionId, decodedHistory, targetOrigin)
+        } else {
+            AgentSessionContextCache.RestoredHistory(decodedHistory, emptyMap())
+        }
+        val messages = buildList {
+            addAll(initialSystemMessages)
+            addAll(restoredHistory.messages)
             if (!compactOnly) {
                 val initialUser = AgentMessage.user(prompt, images, messageId = initialUserMessageId, isRunStart = true)
+                sessionCache?.recordUserMessage(sessionId, initialUser)
                 add(AssistantScreenContextProjection.attach(initialUser, assistantScreenContext))
             }
         }.toMutableList()
@@ -258,6 +270,8 @@ internal object AgentModelClient {
             maxRounds = maxRounds,
             repeatToolBreakerEnabled = repeatToolBreakerEnabled,
             subagentsDigestProvider = subagentsDigestProvider,
+            initialToolResultImages = restoredHistory.toolResultImages,
+            sessionCache = sessionCache,
         )
         onForkHistoryProviderReady?.invoke(loop::completedHistoryForFork)
         val result = try {

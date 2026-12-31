@@ -7,6 +7,7 @@ import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.catalog.AgentAskUserToolCatalog
+import io.github.mangi.eta.agent.model.AgentSessionContextCache
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
@@ -645,9 +646,11 @@ internal class AgentRuntimeRunExecutor(
                 }
                 if (confirmedByUser) markConfirmed(toolResult) else toolResult
             }
+            AgentSessionContextCache.shared.bindCacheDir(appContext.cacheDir)
             val completedResponse = AgentModelClient.complete(
                 config = request.config,
                 sessionId = request.effectiveModelSessionId,
+                sessionCache = AgentSessionContextCache.shared,
                 operationId = request.runId,
                 initialUserMessageId = uiPayload?.promptMessageId(request.runId) ?: "user-${request.runId}",
                 initialSupplementIndex = uiPayload?.lastSupplementIndex ?: 0,
