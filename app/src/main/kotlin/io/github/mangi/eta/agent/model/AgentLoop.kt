@@ -344,9 +344,7 @@ internal class AgentLoop(
             }
             val recordedAssistant = assistantMessage.copy(messageId = "assistant-$operationId-$round")
             appendMessage(recordedAssistant)
-            if (purpose.allowsTools) {
-                sessionCache?.recordAssistantReplay(sessionId, recordedAssistant)
-            }
+            sessionCache?.recordAssistantReplay(sessionId, recordedAssistant)
             if (assistantMessage.textContent.isNotBlank() || lastTextBlockChars > 0) {
                 hasAssistantTextInSegment = true
             }
