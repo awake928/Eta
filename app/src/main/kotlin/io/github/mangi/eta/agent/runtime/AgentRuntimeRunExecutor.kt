@@ -360,9 +360,9 @@ internal class AgentRuntimeRunExecutor(
                                 }
                             }
                     } },
-                    discovery = { query, offset, limit -> runBlocking {
+                    discovery = { query, offset, limit, includeTools -> runBlocking {
                         io.github.mangi.eta.data.repository.HistoryDiscovery.discover(
-                            appContext, id.orEmpty(), query, offset, limit,
+                            appContext, id.orEmpty(), query, offset, limit, includeTools,
                         )
                     } },
                     loader = loader,

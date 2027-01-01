@@ -52,6 +52,10 @@ internal object AgentConversationToolCatalog {
                     .put("description", "action=read 时为消息内字符偏移；action=list/search 时为结果分页偏移。"),
             )
             .put(
+                "include_tools",
+                JSONObject().put("type", "boolean").put("description", "默认只检索对话正文和标题，需查工具记录时才设为 true；续读保持相同设置。优先取少量命中片段，按需展开。"),
+            )
+            .put(
                 "limit",
                 JSONObject()
                     .put("type", "integer")

@@ -18,7 +18,7 @@ import org.json.JSONObject
 internal class ConversationHistoryTool(
     private val currentConversationId: String = "",
     private val conversationLoader: (String) -> List<AgentModelClient.ConversationMessage>? = { null },
-    private val discovery: (String?, Int, Int) -> JSONObject = { _, _, _ ->
+    private val discovery: (String?, Int, Int, Boolean) -> JSONObject = { _, _, _, _ ->
         JSONObject()
             .put("ok", false)
             .put("error", "conversation_discovery_unavailable")
@@ -70,7 +70,7 @@ internal class ConversationHistoryTool(
         if (limit !in 1..MAX_DISCOVERY_LIMIT) {
             return invalidArguments("limit 取值范围 1..$MAX_DISCOVERY_LIMIT")
         }
-        return AgentModelClient.ToolResult(discovery(query, offset, limit).toString())
+        return AgentModelClient.ToolResult(discovery(query, offset, limit, args.optBoolean("include_tools", false)).toString())
     }
 
     private fun readHistory(
@@ -97,10 +97,24 @@ internal class ConversationHistoryTool(
         if (index > history.size) {
             return invalidArguments("message_index 超出历史消息数量 ${history.size}")
         }
+        val includeTools = args.optBoolean("include_tools", false)
         val entries = JSONArray()
         while (index < history.size && remaining > 0 && entries.length() < MAX_ENTRIES_PER_PAGE) {
             val message = history[index]
-            val text = AgentConversationCodec.toHistoryEntryJson(message).toString()
+            val dialogue = message.role == "user" || message.role == "assistant"
+            if ((!dialogue && !(includeTools && message.role == "tool")) ||
+                (!includeTools && message.content.isBlank() && message.contentJson.isBlank())
+            ) {
+                index++
+                offset = 0
+                continue
+            }
+            val visible = message.copy(
+                reasoningContent = "",
+                toolCallsJson = if (includeTools) message.toolCallsJson else "",
+                toolCallId = if (includeTools) message.toolCallId else "",
+            )
+            val text = AgentConversationCodec.toHistoryEntryJson(visible).toString()
             if (query.isBlank()) {
                 if (offset > text.length) {
                     return invalidArguments("offset 超出消息总字符数 ${text.length}")

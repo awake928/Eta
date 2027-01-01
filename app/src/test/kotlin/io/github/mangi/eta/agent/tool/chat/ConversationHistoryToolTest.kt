@@ -9,6 +9,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationHistoryToolTest {
+    @Test fun excludesPrivateFieldsAndRequiresOptInForTools() {
+        val tool = ConversationHistoryTool { listOf(
+            AgentModelClient.ConversationMessage("assistant", "visible", reasoningContent = "hidden"),
+            AgentModelClient.ConversationMessage("tool", "tool-result"),
+        ) }
+        val normal = tool.execute(call("{}")).content
+        assertTrue(normal.contains("visible"))
+        assertFalse(normal.contains("hidden"))
+        assertFalse(normal.contains("tool-result"))
+        val expanded = tool.execute(call("""{"include_tools":true}""")).content
+        assertTrue(expanded.contains("tool-result"))
+        assertFalse(expanded.contains("hidden"))
+    }
+
     @Test fun pagesReconstructEveryCharacterOfLargeMessage() {
         val message = AgentModelClient.ConversationMessage("assistant", "事实😀".repeat(15_000))
         var loads = 0
@@ -33,7 +47,7 @@ class ConversationHistoryToolTest {
             AgentModelClient.ConversationMessage("user", "旧请求"),
             AgentModelClient.ConversationMessage("tool", "关键标识 FileABC"),
         ) }
-        val result = JSONObject(tool.execute(AgentModelClient.ToolCall("c", "conversation_history", """{"query":"fileabc"}""")).content)
+        val result = JSONObject(tool.execute(AgentModelClient.ToolCall("c", "conversation_history", """{"include_tools":true,"query":"fileabc"}""")).content)
         assertEquals(1, result.getJSONArray("entries").length())
         assertEquals(1, result.getJSONArray("entries").getJSONObject(0).getInt("message_index"))
     }
@@ -45,7 +59,7 @@ class ConversationHistoryToolTest {
 
         val searchResult = JSONObject(
             tool.execute(
-                AgentModelClient.ToolCall("search", "conversation_history", """{"query":"PACKAGE_XYZ_123"}"""),
+                AgentModelClient.ToolCall("search", "conversation_history", """{"include_tools":true,"query":"PACKAGE_XYZ_123"}"""),
             ).content,
         )
         val entries = searchResult.getJSONArray("entries")
@@ -64,7 +78,7 @@ class ConversationHistoryToolTest {
                 AgentModelClient.ToolCall(
                     "expand",
                     "conversation_history",
-                    JSONObject().put("message_index", 0).put("offset", entry.getInt("offset")).put("max_chars", 2_000).toString(),
+                    JSONObject().put("include_tools", true).put("message_index", 0).put("offset", entry.getInt("offset")).put("max_chars", 2_000).toString(),
                 ),
             ).content,
         )
@@ -81,7 +95,7 @@ class ConversationHistoryToolTest {
         }
         val tool = ConversationHistoryTool { messages }
         val result = JSONObject(
-            tool.execute(AgentModelClient.ToolCall("s", "conversation_history", """{"query":"HIT_MARKER_"}""")).content,
+            tool.execute(AgentModelClient.ToolCall("s", "conversation_history", """{"include_tools":true,"query":"HIT_MARKER_"}""")).content,
         )
         val entries = result.getJSONArray("entries")
         assertEquals(3, entries.length())
@@ -263,7 +277,7 @@ class ConversationHistoryToolTest {
         var loaderCalls = 0
         val tool = ConversationHistoryTool(
             currentConversationId = "current",
-            discovery = { query, offset, limit ->
+            discovery = { query, offset, limit, _ ->
                 calls += Triple(query, offset, limit)
                 JSONObject()
                     .put("ok", true)
@@ -298,7 +312,7 @@ class ConversationHistoryToolTest {
                     AgentModelClient.ConversationMessage("assistant", "旧会话命中 Needle_42"),
                 ) else null
             },
-            discovery = { query, offset, limit ->
+            discovery = { query, offset, limit, _ ->
                 discoveryCalls += Triple(query, offset, limit)
                 JSONObject()
                     .put("ok", true)
@@ -342,7 +356,7 @@ class ConversationHistoryToolTest {
         var discoveryCalls = 0
         val tool = ConversationHistoryTool(
             currentConversationId = "current",
-            discovery = { _, _, _ -> discoveryCalls++; JSONObject().put("ok", true) },
+            discovery = { _, _, _, _ -> discoveryCalls++; JSONObject().put("ok", true) },
         ) { listOf(AgentModelClient.ConversationMessage("user", "当前")) }
         val invalidArgs = listOf(
             JSONObject().put("action", "delete"),

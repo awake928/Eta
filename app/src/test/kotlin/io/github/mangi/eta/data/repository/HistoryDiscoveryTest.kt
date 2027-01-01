@@ -197,7 +197,8 @@ class HistoryDiscoveryTest {
             resultSummary = "输出包含 工具关键词 的内容",
         )
 
-        val result = HistoryDiscovery.discover(context, "current", "工具关键词", 0, 10)
+        assertEquals(0, HistoryDiscovery.discover(context, "current", "工具关键词", 0, 10).getInt("count"))
+        val result = HistoryDiscovery.discover(context, "current", "工具关键词", 0, 10, includeTools = true)
         val entry = findEntry(result, "tool-conv")
         assertNotNull(entry)
         assertEquals("tool", entry!!.getString("match_field"))

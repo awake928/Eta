@@ -30,7 +30,7 @@ internal object HistoryDiscovery {
     private const val SNIPPET_CONTEXT_BEFORE = 60
     private const val COMPACTION_NOTICE_CODE = "context_compaction"
 
-    private val textMessageTypes = setOf("user", "assistant", "thinking", "tool")
+    private val textMessageTypes = setOf("user", "assistant", "tool")
 
     suspend fun discover(
         context: Context,
@@ -38,6 +38,7 @@ internal object HistoryDiscovery {
         query: String?,
         offset: Int,
         limit: Int,
+        includeTools: Boolean = false,
     ): JSONObject = withContext(Dispatchers.IO) {
         val safeOffset = offset.coerceAtLeast(0)
         val safeLimit = limit.coerceIn(1, MAX_LIMIT)
@@ -47,7 +48,7 @@ internal object HistoryDiscovery {
             if (query == null) {
                 listConversations(dao, currentId, safeOffset, safeLimit)
             } else {
-                searchConversations(dao, currentId, query, safeOffset, safeLimit)
+                searchConversations(dao, currentId, query, includeTools, safeOffset, safeLimit)
             }
         }
     }
@@ -71,6 +72,7 @@ internal object HistoryDiscovery {
         dao: ConversationDao,
         currentId: String,
         rawQuery: String,
+        includeTools: Boolean,
         offset: Int,
         limit: Int,
     ): JSONObject {
@@ -101,7 +103,7 @@ internal object HistoryDiscovery {
                 }
                 while (rowReady && rowConversation == identity.id) {
                     checkCancelled()
-                    if (hit == null) hit = scanMessageRow(cursor, dao, needle, checkCancelled)
+                    if (hit == null) hit = scanMessageRow(cursor, dao, needle, includeTools, checkCancelled)
                     rowReady = cursor.moveToNext()
                     rowConversation = if (rowReady) cursor.getString(1) else null
                 }
@@ -122,11 +124,13 @@ internal object HistoryDiscovery {
         cursor: Cursor,
         dao: ConversationDao,
         needle: String,
+        includeTools: Boolean,
         checkCancelled: () -> Unit,
     ): MessageHit? {
         checkCancelled()
         val messageId = cursor.getString(0)
         val type = cursor.getString(2).orEmpty()
+        if (!includeTools && (type == "tool" || type == "tool_summary")) return null
         val content = cursor.getString(3)
         val archiveId = cursor.getString(8)?.takeIf { it.isNotBlank() }
         if (type in textMessageTypes && !content.isNullOrEmpty()) {
@@ -178,6 +182,7 @@ internal object HistoryDiscovery {
         val argumentsSummary = cursor.getString(5)
         val resultSummary = cursor.getString(6)
         val compaction = code == COMPACTION_NOTICE_CODE || archiveId != null
+        if (!compaction) return null
         val payload = if (compaction) compactionSummaryText(argumentsSummary) ?: argumentsSummary else argumentsSummary
         val snippet = firstSnippet(needle, resultSummary, payload) ?: return null
         return MessageHit(
