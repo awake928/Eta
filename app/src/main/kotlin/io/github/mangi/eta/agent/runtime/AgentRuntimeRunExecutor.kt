@@ -335,8 +335,40 @@ internal class AgentRuntimeRunExecutor(
             // 手动压缩复用主会话工具目录以保持 Provider 前缀缓存，必须暴露与 OP_CHAT 一致的 conversation_history。
             val historyTool = if (supportsHistoryTool(request.operation)) {
                 val id = conversationId
+                fun history(loader: () -> List<AgentModelClient.ConversationMessage>) = ConversationHistoryTool(
+                    currentConversationId = id.orEmpty(),
+                    conversationLoader = { target -> runBlocking {
+                        val dao = EtaDatabase.get(appContext).conversationDao()
+                        if (dao.conversationMetadataRow(target) == null) return@runBlocking null
+                        val checkpoint = dao.contextCheckpoint(target)
+                        AgentConversationCodec.decodeTranscript(checkpoint?.journalJson)
+                            .ifEmpty { AgentConversationCodec.decodeTranscript(checkpoint?.historyJson) }
+                            .ifEmpty {
+                                buildList {
+                                    var offset = 0
+                                    while (true) {
+                                        val rows = dao.messagesPage(target, limit = 100, offset = offset)
+                                        for (row in rows) {
+                                            if (row.type != "user" && row.type != "assistant") continue
+                                            add(AgentModelClient.ConversationMessage(
+                                                role = row.type, content = row.content, messageId = row.id,
+                                            ))
+                                        }
+                                        if (rows.size < 100) break
+                                        offset += rows.size
+                                    }
+                                }
+                            }
+                    } },
+                    discovery = { query, offset, limit -> runBlocking {
+                        io.github.mangi.eta.data.repository.HistoryDiscovery.discover(
+                            appContext, id.orEmpty(), query, offset, limit,
+                        )
+                    } },
+                    loader = loader,
+                )
                 if (id != null) {
-                    ConversationHistoryTool {
+                    history {
                         val checkpoint = runBlocking { EtaDatabase.get(appContext).conversationDao().contextCheckpoint(id) }
                         val journal = AgentConversationCodec.decodeTranscript(checkpoint?.journalJson)
                             .ifEmpty { AgentConversationCodec.decodeTranscript(checkpoint?.historyJson) }
@@ -349,7 +381,7 @@ internal class AgentRuntimeRunExecutor(
                                 .copy(messageId = "user-${request.runId}")
                         },
                     )
-                    ConversationHistoryTool { baseHistory + session.transcript }
+                    history { baseHistory + session.transcript }
                 }
             } else null
             val subagentAllowed = {

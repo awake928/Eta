@@ -25,6 +25,18 @@ internal interface ConversationDao : ChunkedTextDao {
     @Query("SELECT id, title, created_at, updated_at, is_pinned, project_id FROM conversations")
     suspend fun conversationIdentities(): List<ConversationIdentity>
 
+    @Query(
+        "SELECT id, title, created_at, updated_at, is_pinned, project_id FROM conversations " +
+            "WHERE id != :excludeId ORDER BY updated_at DESC, id ASC"
+    )
+    suspend fun conversationIdentitiesExcept(excludeId: String): List<ConversationIdentity>
+
+    @Query(
+        "SELECT id, title, created_at, updated_at, is_pinned, project_id FROM conversations " +
+            "WHERE id != :excludeId ORDER BY updated_at DESC, id ASC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun conversationIdentityPage(excludeId: String, limit: Int, offset: Int): List<ConversationIdentity>
+
     @Query("SELECT project_id FROM conversations WHERE id = :conversationId")
     suspend fun conversationProjectId(conversationId: String): String?
 
@@ -183,6 +195,15 @@ internal interface ConversationDao : ChunkedTextDao {
     @Query("SELECT id, conversation_id, type, content, tool_name, arguments_summary, result_summary, tools_json " +
         "FROM conversation_messages ORDER BY conversation_id, sort_index")
     fun messageSearchCursor(): Cursor
+
+    @Query(
+        "SELECT m.id, m.conversation_id, m.type, m.content, m.tool_name, m.arguments_summary, m.result_summary, " +
+            "m.tools_json, m.compaction_archive_id " +
+            "FROM conversation_messages m INNER JOIN conversations c ON c.id = m.conversation_id " +
+            "WHERE m.conversation_id != :excludeId " +
+            "ORDER BY c.updated_at DESC, c.id ASC, m.sort_index ASC"
+    )
+    fun historySearchCursor(excludeId: String): Cursor
 
     @Query("SELECT EXISTS(SELECT 1 FROM conversation_messages WHERE conversation_id = :conversationId AND id = :messageId)")
     suspend fun hasMessage(conversationId: String, messageId: String): Boolean

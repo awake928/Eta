@@ -5,7 +5,6 @@ import androidx.room.withTransaction
 import io.github.mangi.eta.data.db.ConversationDao
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.db.openTextStream
-import java.io.Reader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -54,19 +53,6 @@ internal object ConversationSearchRepository {
     private fun toolNamesMatch(stored: String, query: String): Boolean {
         val names = try { JSONArray(stored) } catch (_: JSONException) { return false }
         return (0 until names.length()).any { names.optString(it).contains(query, ignoreCase = true) }
-    }
-
-    private fun Reader.containsText(query: String, checkCancelled: () -> Unit): Boolean {
-        val buffer = CharArray(DEFAULT_BUFFER_SIZE)
-        var overlap = ""
-        while (true) {
-            checkCancelled()
-            val count = read(buffer)
-            if (count < 0) return false
-            val candidate = overlap + String(buffer, 0, count)
-            if (candidate.contains(query, ignoreCase = true)) return true
-            overlap = candidate.takeLast(query.length - 1)
-        }
     }
 
     private val textMessageTypes = setOf("user", "assistant", "thinking", "tool")
